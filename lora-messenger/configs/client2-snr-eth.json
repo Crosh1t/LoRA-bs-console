@@ -1,0 +1,11 @@
+{
+  "id": 2,
+  "title": "ПК-2 (через SNR-Eth-RS232_C)",
+  "web": {"host": "127.0.0.1", "port": 8081},
+  "serial": {"url": "socket://192.168.1.200:8000"},
+  "mode": "poll",
+  "mtu_up": 39,
+  "answer_idle": true,
+  "peer_names": {"1": "ПК-1", "2": "ПК-2", "3": "ПК-3", "4": "ПК-4"},
+  "history_file": "history_client2.jsonl"
+}

@@ -1,0 +1,26 @@
+{
+  "title": "Хост (диспетчер)",
+  "web": {"host": "127.0.0.1", "port": 8080},
+  "mode": "poll",
+  "server": {
+    "type": "vega",
+    "url": "ws://127.0.0.1:8002/",
+    "login": "messenger",
+    "password": "ЗАМЕНИТЕ_ПАРОЛЬ",
+    "fport": 2
+  },
+  "clients": [
+    {"id": 1, "dev_eui": "ЗАМЕНИТЕ_DEVEUI_ПК1", "name": "ПК-1"}
+  ],
+  "mtu_down": 48,
+  "mtu_up": 39,
+  "rx2_dr": 0,
+  "default_up_dr": 0,
+  "gateway_duty": 0.10,
+  "device_duty": 0.10,
+  "response_timeout": "auto",
+  "response_margin": 8.0,
+  "poll_interval": 60,
+  "max_sends": 8,
+  "history_file": "history_host.jsonl"
+}

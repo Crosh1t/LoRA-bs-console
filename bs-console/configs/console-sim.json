@@ -1,0 +1,19 @@
+{
+  "title": "BS Console (sim DB)",
+  "log_level": "DEBUG",
+  "server": {
+    "type": "vega",
+    "url": "ws://127.0.0.1:8002/",
+    "login": "root",
+    "password": "root",
+    "fport": 2
+  },
+  "database": {
+    "driver": "sqlite",
+    "sqlite_path": ":memory:"
+  },
+  "web": {
+    "host": "127.0.0.1",
+    "port": 8090
+  }
+}

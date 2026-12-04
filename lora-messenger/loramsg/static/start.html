@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LoRa-мессенджер — настройка</title>
+<style>
+  :root {
+    --bg: #0f1720; --panel: #16212d; --panel2: #1c2a38; --line: #26384a; --text: #e6edf3;
+    --muted: #8b9bab; --accent: #2f9e8f; --accent2: #3fb8a6; --warn: #e0a34a; --bad: #e5534b; --ok: #57c27a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+  header { padding: 16px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 18px; font-weight: 600; }
+  header p { margin: 6px 0 0; color: var(--muted); font-size: 13px; max-width: 720px; }
+  main { max-width: 820px; margin: 0 auto; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+  .tab { flex: 1; min-width: 200px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--panel); cursor: pointer; text-align: left; }
+  .tab:hover { background: var(--panel2); }
+  .tab.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--panel2); }
+  .tab strong { display: block; font-size: 15px; margin-bottom: 4px; }
+  .tab span { color: var(--muted); font-size: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: none; }
+  .card.visible { display: block; }
+  .card h2 { margin: 0 0 12px; font-size: 15px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  input, select { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--text); font: inherit; }
+  input:focus, select:focus { outline: 1px solid var(--accent); }
+  .row { margin-bottom: 12px; }
+  .full { grid-column: 1 / -1; }
+  .clients { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .clients .head, .clients .line { display: grid; grid-template-columns: 32px 1fr 1.2fr 2fr; gap: 8px;
+    align-items: center; padding: 8px 10px; font-size: 12px; }
+  .clients .head { background: var(--panel2); color: var(--muted); font-weight: 600; }
+  .clients .line { border-top: 1px solid var(--line); }
+  .clients input[type=text] { font-size: 13px; }
+  .radio-row { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+  .radio-row label { display: flex; align-items: center; gap: 6px; color: var(--text); cursor: pointer; }
+  .link-block { display: none; }
+  .link-block.show { display: block; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
+  button { border: 0; border-radius: 8px; padding: 10px 18px; font-weight: 600; cursor: pointer; font: inherit; }
+  button.primary { background: var(--accent); color: #fff; }
+  button.secondary { background: var(--panel2); color: var(--text); border: 1px solid var(--line); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .msg { padding: 10px 12px; border-radius: 8px; font-size: 13px; white-space: pre-wrap; }
+  .msg.bad { background: rgba(229,83,75,.15); color: var(--bad); border: 1px solid rgba(229,83,75,.35); }
+  .msg.ok { background: rgba(87,194,122,.12); color: var(--ok); border: 1px solid rgba(87,194,122,.35); }
+  .msg.warn { background: rgba(224,163,74,.12); color: var(--warn); }
+  .msg.mono { font: 12px/1.4 ui-monospace, Consolas, monospace; max-height: 200px; overflow: auto; }
+  .footer { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .footer code { color: var(--accent2); }
+  .check-label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>LoRa-мессенджер</h1>
+  <p>Выберите роль этого ПК. На компьютере с <strong>IOT Vega Server</strong> и БС-2.2 — «Создать сервер»
+    (хост участвует в чате как диспетчер). На удалённом ПК с модемом SH-2 — «Подключиться к серверу».
+    Настройки сохраняются в папке <code>configs/</code>.</p>
+</header>
+<main>
+  <div class="tabs">
+    <button type="button" class="tab active" data-role="host" id="tab-host">
+      <strong>Создать сервер</strong>
+      <span>IOT Vega Server на этом ПК, список абонентов, вы — в чате</span>
+    </button>
+    <button type="button" class="tab" data-role="client" id="tab-client">
+      <strong>Подключиться к серверу</strong>
+      <span>SH-2 через COM-порт или SNR по TCP, номер ПК 1…4</span>
+    </button>
+  </div>
+
+  <div id="banner" class="msg bad" style="display:none"></div>
+  <div id="feedback" style="display:none"></div>
+
+  <section class="card visible" id="panel-host">
+    <h2>Параметры сервера (хост)</h2>
+    <div class="grid">
+      <div class="row full"><label>Название в окне чата</label>
+        <input id="h-title" placeholder="Сервер (хост)"></div>
+      <div class="row full"><label>Адрес IOT Vega Server (WebSocket)</label>
+        <input id="h-url" placeholder="ws://127.0.0.1:8002/"></div>
+      <div class="row"><label>Логин</label><input id="h-login" autocomplete="username"></div>
+      <div class="row"><label>Пароль</label><input id="h-password" type="password" autocomplete="current-password"></div>
+      <div class="row"><label>Порт веб-чата на этом ПК</label>
+        <input id="h-web-port" type="number" min="1" max="65535" value="8080"></div>
+    </div>
+    <p style="font-size:12px;color:var(--muted);margin:12px 0 8px">Абоненты (до 4). Включите галочкой тех, кто уже подключён; впишите DevEUI с наклейки SH-2 (16 hex).</p>
+    <div class="clients" id="h-clients"></div>
+  </section>
+
+  <section class="card" id="panel-client">
+    <h2>Параметры этого ПК (абонент)</h2>
+    <div class="grid">
+      <div class="row"><label>Номер ПК в сети</label>
+        <select id="c-id"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></div>
+      <div class="row"><label>Название в окне чата</label><input id="c-title"></div>
+      <div class="row"><label>Порт веб-чата</label><input id="c-web-port" type="number" min="1" max="65535" value="8080"></div>
+    </div>
+    <p class="radio-row">
+      <label><input type="radio" name="link" value="com" checked> COM-порт / USB-RS485</label>
+      <label><input type="radio" name="link" value="snr"> SNR-Eth-RS232 (TCP)</label>
+    </p>
+    <div class="link-block show" id="block-com">
+      <div class="grid">
+        <div class="row"><label>COM-порт</label>
+          <select id="c-com"><option value="">— выберите порт —</option></select></div>
+        <div class="row"><label>Скорость (как в SH-2)</label>
+          <select id="c-baud"></select></div>
+      </div>
+    </div>
+    <div class="link-block" id="block-snr">
+      <div class="grid">
+        <div class="row"><label>IP-адрес SNR</label><input id="c-snr-ip" placeholder="192.168.1.200"></div>
+        <div class="row"><label>TCP-порт SNR</label><input id="c-snr-port" value="8000"></div>
+      </div>
+    </div>
+    <details style="margin-top:12px;font-size:13px;color:var(--muted)">
+      <summary style="cursor:pointer;color:var(--text)">Имена участников (для списка слева в чате)</summary>
+      <div class="grid" style="margin-top:8px" id="c-names"></div>
+    </details>
+  </section>
+
+  <div class="actions">
+    <button type="button" class="primary" id="btn-start">Запустить чат</button>
+    <button type="button" class="secondary" id="btn-save">Только сохранить</button>
+    <button type="button" class="secondary" id="btn-check">Проверить связь</button>
+    <label class="check-label"><input type="checkbox" id="autostart"> при следующем запуске открывать чат сразу</label>
+  </div>
+  <p class="footer">Файлы: <code id="path-host">configs/my-host.json</code>, <code id="path-client">configs/my-client.json</code>.
+    Старый запуск: <code>run-host.bat</code> / <code>run-client.bat</code>.</p>
+</main>
+<script>
+let role = 'host';
+let state = {};
+
+const $ = id => document.getElementById(id);
+
+function showBanner(text, kind) {
+  const b = $('banner');
+  if (!text) { b.style.display = 'none'; return; }
+  b.className = 'msg ' + (kind || 'bad');
+  b.textContent = text;
+  b.style.display = 'block';
+}
+
+function showFeedback(obj) {
+  const el = $('feedback');
+  el.innerHTML = '';
+  el.style.display = 'none';
+  if (!obj || (!obj.errors?.length && !obj.warnings?.length && !obj.output)) return;
+  el.style.display = 'flex';
+  el.style.flexDirection = 'column';
+  el.style.gap = '8px';
+  if (obj.errors?.length) {
+    const d = document.createElement('div'); d.className = 'msg bad';
+    d.textContent = obj.errors.join('\n'); el.appendChild(d);
+  }
+  if (obj.warnings?.length) {
+    const d = document.createElement('div'); d.className = 'msg warn';
+    d.textContent = obj.warnings.join('\n'); el.appendChild(d);
+  }
+  if (obj.output) {
+    const d = document.createElement('div'); d.className = 'msg ok mono';
+    d.textContent = obj.output; el.appendChild(d);
+  }
+}
+
+function setRole(r) {
+  role = r;
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.role === r));
+  $('panel-host').classList.toggle('visible', r === 'host');
+  $('panel-client').classList.toggle('visible', r === 'client');
+}
+
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => setRole(t.dataset.role));
+
+document.querySelectorAll('input[name=link]').forEach(r => r.onchange = () => {
+  const v = document.querySelector('input[name=link]:checked').value;
+  $('block-com').classList.toggle('show', v === 'com');
+  $('block-snr').classList.toggle('show', v === 'snr');
+});
+
+function renderClients(rows) {
+  const box = $('h-clients');
+  box.innerHTML = '<div class="head"><span></span><span>№</span><span>Имя</span><span>DevEUI</span></div>';
+  for (const row of rows) {
+    const line = document.createElement('div');
+    line.className = 'line';
+    line.innerHTML = `<input type="checkbox" data-id="${row.id}" ${row.enabled ? 'checked' : ''}>` +
+      `<span>ПК-${row.id}</span>` +
+      `<input type="text" data-name="${row.id}" value="${escapeAttr(row.name)}">` +
+      `<input type="text" data-eui="${row.id}" value="${escapeAttr(row.dev_eui)}" placeholder="16 hex-символов">`;
+    box.appendChild(line);
+  }
+}
+
+function escapeAttr(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+}
+
+function renderNames(names) {
+  const box = $('c-names');
+  box.innerHTML = '';
+  for (const id of ['0', '1', '2', '3', '4']) {
+    const div = document.createElement('div');
+    div.className = 'row';
+    const label = id === '0' ? 'Хост (сервер)' : 'ПК-' + id;
+    div.innerHTML = `<label>${label}</label><input data-nid="${id}" value="${escapeAttr(names[id] || '')}">`;
+    box.appendChild(div);
+  }
+}
+
+function fillPorts(ports, bauds) {
+  const sel = $('c-com');
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">— выберите порт —</option>';
+  for (const p of ports) {
+    const o = document.createElement('option');
+    o.value = p.device; o.textContent = p.device + (p.description ? ' — ' + p.description : '');
+    sel.appendChild(o);
+  }
+  if (cur) sel.value = cur;
+  const b = $('c-baud');
+  b.innerHTML = '';
+  for (const n of bauds) {
+    const o = document.createElement('option'); o.value = n; o.textContent = n; b.appendChild(o);
+  }
+}
+
+function hostPayload() {
+  const clients = [];
+  $('h-clients').querySelectorAll('.line').forEach(line => {
+    const id = Number(line.querySelector('input[type=checkbox]').dataset.id);
+    clients.push({
+      id,
+      enabled: line.querySelector('input[type=checkbox]').checked,
+      name: line.querySelector(`input[data-name="${id}"]`).value.trim(),
+      dev_eui: line.querySelector(`input[data-eui="${id}"]`).value.trim()
+    });
+  });
+  return {
+    title: $('h-title').value.trim(),
+    url: $('h-url').value.trim(),
+    login: $('h-login').value.trim(),
+    password: $('h-password').value,
+    web_port: $('h-web-port').value,
+    clients
+  };
+}
+
+function clientPayload() {
+  const names = {};
+  $('c-names').querySelectorAll('input[data-nid]').forEach(inp => {
+    names[inp.dataset.nid] = inp.value.trim();
+  });
+  const link = document.querySelector('input[name=link]:checked').value;
+  return {
+    id: $('c-id').value,
+    title: $('c-title').value.trim(),
+    web_port: $('c-web-port').value,
+    link,
+    com: $('c-com').value,
+    snr_ip: $('c-snr-ip').value.trim(),
+    snr_port: $('c-snr-port').value.trim(),
+    baudrate: $('c-baud').value,
+    names
+  };
+}
+
+function applyState(data) {
+  state = data;
+  if (data.role) setRole(data.role);
+  else if (data.error) setRole('host');
+  const h = data.host || {};
+  $('h-title').value = h.title || '';
+  $('h-url').value = h.url || '';
+  $('h-login').value = h.login || '';
+  $('h-password').value = h.password || '';
+  $('h-web-port').value = h.web_port || 8080;
+  renderClients(h.clients || []);
+  const c = data.client || {};
+  $('c-id').value = c.id || 1;
+  $('c-title').value = c.title || '';
+  $('c-web-port').value = c.web_port || 8080;
+  const link = c.link || 'com';
+  document.querySelector(`input[name=link][value="${link}"]`).checked = true;
+  $('block-com').classList.toggle('show', link === 'com');
+  $('block-snr').classList.toggle('show', link === 'snr');
+  $('c-snr-ip').value = c.snr_ip || '';
+  $('c-snr-port').value = c.snr_port || '8000';
+  fillPorts(data.ports || [], data.baudrates || [9600]);
+  if (c.com) $('c-com').value = c.com;
+  $('c-baud').value = c.baudrate || 9600;
+  renderNames(c.names || {});
+  $('autostart').checked = !!data.autostart;
+  if (data.paths) {
+    $('path-host').textContent = data.paths.host || '';
+    $('path-client').textContent = data.paths.client || '';
+  }
+  if (data.error) showBanner(data.error, 'warn');
+}
+
+async function post(action) {
+  const body = { role, action, autostart: $('autostart').checked };
+  body[role] = role === 'host' ? hostPayload() : clientPayload();
+  const res = await fetch('/api/setup', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body) });
+  return res.json();
+}
+
+async function load() {
+  const res = await fetch('/api/setup');
+  applyState(await res.json());
+}
+
+$('btn-save').onclick = async () => {
+  $('btn-save').disabled = true;
+  try {
+    const res = await post('save');
+    showFeedback(res);
+    if (res.ok) showBanner('Настройки сохранены в ' + res.saved, 'ok');
+    else showBanner('Исправьте ошибки', 'bad');
+  } finally { $('btn-save').disabled = false; }
+};
+
+$('btn-check').onclick = async () => {
+  $('btn-check').disabled = true;
+  try {
+    const res = await post('check');
+    showFeedback(res);
+    showBanner(res.ok ? 'Проверка прошла' : 'Проверка не прошла', res.ok ? 'ok' : 'bad');
+  } finally { $('btn-check').disabled = false; }
+};
+
+$('btn-start').onclick = async () => {
+  $('btn-start').disabled = true;
+  try {
+    const res = await post('start');
+    showFeedback(res);
+    if (!res.ok) { showBanner(res.errors?.join('; ') || 'Ошибка', 'bad'); return; }
+    showBanner('Запуск чата…', 'ok');
+    setTimeout(() => { location.href = '/'; }, 600);
+  } finally { $('btn-start').disabled = false; }
+};
+
+$('c-id').onchange = () => {
+  const id = $('c-id').value;
+  const names = {};
+  $('c-names').querySelectorAll('input[data-nid]').forEach(inp => { names[inp.dataset.nid] = inp.value.trim(); });
+  $('c-title').value = names[id] || ('ПК-' + id);
+};
+
+load();
+setInterval(load, 8000);
+</script>
+</body>
+</html>

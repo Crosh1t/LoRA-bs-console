@@ -1,0 +1,4 @@
+aiohttp>=3.9,<4
+pyserial>=3.5,<4
+# только для работы через ChirpStack (MQTT):
+# paho-mqtt>=2.0,<3

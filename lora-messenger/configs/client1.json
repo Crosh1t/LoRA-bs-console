@@ -1,0 +1,11 @@
+{
+  "id": 1,
+  "title": "ПК-1",
+  "web": {"host": "127.0.0.1", "port": 8081},
+  "serial": {"url": "COM3", "baudrate": 9600},
+  "mode": "poll",
+  "mtu_up": 39,
+  "answer_idle": true,
+  "peer_names": {"1": "ПК-1", "2": "ПК-2", "3": "ПК-3", "4": "ПК-4"},
+  "history_file": "history_client1.jsonl"
+}

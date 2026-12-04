@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BS Console</title>
+  <style>
+    :root { --bg:#0f1419; --card:#1a2332; --text:#e7ecf3; --muted:#8b9bb4; --ok:#3dd68c; --bad:#f07178; --acc:#6cb6ff; }
+    * { box-sizing: border-box; }
+    body { margin:0; font:15px/1.45 system-ui,sans-serif; background:var(--bg); color:var(--text); }
+    header { padding:12px 20px; border-bottom:1px solid #2a3548; display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+    h1 { margin:0; font-size:1.2rem; }
+    .pill { padding:4px 10px; border-radius:999px; font-size:12px; background:#243044; }
+    .pill.ok { background:#1e3d32; color:var(--ok); }
+    .pill.bad { background:#3d2428; color:var(--bad); }
+    main { display:grid; grid-template-columns:1fr 1fr; gap:12px; padding:12px; }
+  @media (max-width:900px){ main{ grid-template-columns:1fr; } }
+    section { background:var(--card); border-radius:10px; padding:12px 14px; min-height:120px; }
+    h2 { margin:0 0 10px; font-size:.95rem; color:var(--acc); }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th,td { text-align:left; padding:6px 4px; border-bottom:1px solid #2a3548; vertical-align:top; }
+    input,select,button { font:inherit; }
+    input[type=text],input[type=number] { width:100%; background:#0f1419; border:1px solid #384861; color:var(--text); padding:5px 8px; border-radius:6px; }
+    button { cursor:pointer; background:#2d4a7a; color:#fff; border:0; padding:6px 10px; border-radius:6px; margin:2px 0; }
+    button.secondary { background:#384861; }
+    .log { max-height:200px; overflow:auto; font-family:ui-monospace,monospace; font-size:12px; color:var(--muted); }
+    .hop-ok { color:var(--ok); }
+    .hop-bad { color:var(--bad); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1 id="title">BS Console</h1>
+    <span id="srv" class="pill bad">сервер …</span>
+    <span id="gw" class="pill">БС …</span>
+  </header>
+  <main>
+    <section style="grid-column:1/-1">
+      <h2>Пары каналов (НСУ ↔ концентратор)</h2>
+      <table id="channels">
+        <thead><tr>
+          <th>№</th><th>Имя</th><th>ПСЧ</th><th>DevEUI НСУ</th><th>DevEUI конц.</th><th>Вкл.</th><th>Авто, с</th><th>Действия</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+    <section>
+      <h2>Журнал сообщений</h2>
+      <div id="msgs" class="log"></div>
+    </section>
+    <section>
+      <h2>Тесты линии</h2>
+      <div id="tests" class="log"></div>
+    </section>
+    <section style="grid-column:1/-1">
+      <h2>События</h2>
+      <div id="log" class="log"></div>
+    </section>
+  </main>
+  <script>
+    const $ = (s) => document.querySelector(s);
+    let state = {};
+
+    function render(s) {
+      state = s;
+      $('#title').textContent = s.title || 'BS Console';
+      const srv = $('#srv');
+      srv.textContent = s.server_status || '…';
+      srv.className = 'pill ' + (s.server_ok ? 'ok' : 'bad');
+      const gw = $('#gw');
+      gw.textContent = s.gateway_online ? ('БС ' + (s.gateway_id || 'online')) : 'БС нет данных';
+      gw.className = 'pill ' + (s.gateway_online ? 'ok' : '');
+
+      const tb = $('#channels tbody');
+      tb.innerHTML = '';
+      (s.channels || []).forEach(ch => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${ch.id}</td><td><input data-k="name" data-id="${ch.id}" value="${ch.name||''}"/></td>
+          <td><input data-k="psch_code" data-id="${ch.id}" value="${ch.psch_code||''}" style="width:4em"/></td>
+          <td><input data-k="nsu_dev_eui" data-id="${ch.id}" value="${ch.nsu_dev_eui||''}"/></td>
+          <td><input data-k="conc_dev_eui" data-id="${ch.id}" value="${ch.conc_dev_eui||''}"/></td>
+          <td><input type="checkbox" data-k="enabled" data-id="${ch.id}" ${ch.enabled?'checked':''}/></td>
+          <td><input type="number" min="1" data-k="autosend_sec" data-id="${ch.id}" value="${ch.autosend_sec||''}" style="width:5em"/></td>
+          <td>
+            <button data-save="${ch.id}">Сохранить</button>
+            <button data-test="${ch.id}">Тест линии</button>
+          </td>`;
+        tb.appendChild(tr);
+      });
+
+      $('#msgs').innerHTML = (s.messages||[]).slice(0,40).map(m =>
+        `${m.created_at||''} [${m.channel_id}] ${m.direction} ${m.payload_len}Б ${m.is_test?'(тест)':''}`
+      ).join('<br>') || '—';
+
+      $('#tests').innerHTML = (s.line_tests||[]).map(t =>
+        `#${t.id} к${t.channel_id} ${t.ok?'OK':'FAIL'} ${t.started_at}`
+      ).join('<br>') || '—';
+
+      $('#log').innerHTML = (s.logs||[]).slice().reverse().map(l =>
+        new Date(l.ts*1000).toLocaleTimeString() + ' ' + l.text
+      ).join('<br>') || '—';
+    }
+
+    async function saveChannel(id) {
+      const fields = {};
+      document.querySelectorAll(`[data-id="${id}"]`).forEach(el => {
+        const k = el.dataset.k;
+        if (k === 'enabled') fields[k] = el.checked;
+        else if (k === 'autosend_sec') fields[k] = el.value ? parseInt(el.value,10) : null;
+        else fields[k] = el.value;
+      });
+      fields.id = parseInt(id,10);
+      await fetch('/api/channels', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(fields)});
+    }
+
+    document.body.addEventListener('click', async (e) => {
+      const t = e.target;
+      if (t.dataset.save) await saveChannel(t.dataset.save);
+      if (t.dataset.test) {
+        const r = await fetch(`/api/channels/${t.dataset.test}/line-test`, {method:'POST'});
+        const j = await r.json();
+        alert('Тест линии: ' + (j.ok ? 'успех (частичный/полный)' : 'есть ошибки') + '\n' +
+          (j.hops||[]).map(h => (h.ok?'✓':'✗')+' '+h.label).join('\n'));
+      }
+    });
+
+    async function refresh() {
+      const r = await fetch('/api/snapshot');
+      render(await r.json());
+    }
+
+    function connectWs() {
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      const ws = new WebSocket(proto + '://' + location.host + '/ws');
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.event === 'snapshot') render(msg);
+        if (msg.event === 'line_test') refresh();
+      };
+      ws.onclose = () => setTimeout(connectWs, 2000);
+    }
+    refresh();
+    connectWs();
+  </script>
+</body>
+</html>

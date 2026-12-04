@@ -1,0 +1,20 @@
+{
+  "ws": {"host": "127.0.0.1", "port": 8002, "path": "/"},
+  "login": "root",
+  "password": "123",
+  "time_scale": 0.2,
+  "loss_up": 0.1,
+  "loss_down": 0.1,
+  "up_dr": 0,
+  "rx2_dr": 0,
+  "device_duty": 0.10,
+  "gateway_duty": 0.10,
+  "response_window": 1.5,
+  "unsolicited": false,
+  "devices": [
+    {"dev_eui": "3933363845366601", "rs485_port": 7001},
+    {"dev_eui": "3933363845366602", "rs485_port": 7002},
+    {"dev_eui": "3933363845366603", "rs485_port": 7003},
+    {"dev_eui": "3933363845366604", "rs485_port": 7004}
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "title": "BS Console — САИ ПС / LoRaWAN",
+  "log_level": "INFO",
+  "line_test_timeout_sec": 45,
+  "autosend_min_sec": 1,
+  "server": {
+    "type": "vega",
+    "url": "ws://192.168.1.10:8002/",
+    "login": "bsconsole",
+    "password": "ЗАМЕНИТЕ",
+    "fport": 2
+  },
+  "database": {
+    "driver": "mysql",
+    "host": "127.0.0.1",
+    "port": 3306,
+    "user": "bsconsole",
+    "password": "ЗАМЕНИТЕ",
+    "database": "bs_console"
+  },
+  "web": {
+    "host": "127.0.0.1",
+    "port": 8090
+  }
+}

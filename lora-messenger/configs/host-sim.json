@@ -1,0 +1,14 @@
+{
+  "title": "Хост (симуляция)",
+  "web": {"host": "127.0.0.1", "port": 8080},
+  "mode": "poll",
+  "time_scale": 0.2,
+  "poll_interval": 12,
+  "server": {"type": "vega", "url": "ws://127.0.0.1:8002/", "login": "root", "password": "123"},
+  "clients": [
+    {"id": 1, "dev_eui": "3933363845366601", "name": "ПК-1"},
+    {"id": 2, "dev_eui": "3933363845366602", "name": "ПК-2"},
+    {"id": 3, "dev_eui": "3933363845366603", "name": "ПК-3"},
+    {"id": 4, "dev_eui": "3933363845366604", "name": "ПК-4"}
+  ]
+}
