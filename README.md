@@ -19,4 +19,8 @@
 
 Альтернатива из каталога `bs-console`: `install.bat` и `run.bat`.
 
-Секреты (`configs/console.json`, `launcher.json`, `.env`) в репозиторий не коммитятся — см. `.gitignore`.
+### Windows Server
+
+После копии с ноутбука **не переносите** `bs-console\.venv` (в git и официальном zip его нет — `pyvenv.cfg` ссылается на чужой Python). На сервере: Python 3.9+, удалите старый `.venv`, запустите `Start.bat`. Переопределение при создании venv: **`BS_PYTHON`** или локальный `bs-console\configs\python.cmd` (одна ASCII-строка) — см. [`ЗАПУСК.txt`](ЗАПУСК.txt).
+
+Секреты (`configs/console.json`, `launcher.json`, `.env`) в репозиторий не коммитятся — см. `.gitignore`. Каталог `.venv/` в `.gitignore` — не включайте в zip при распространении.

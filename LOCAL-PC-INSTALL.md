@@ -29,23 +29,20 @@ C:\LoRA\
 ## 3. Установка зависимостей
 
 1. Установите [Python 3.9+](https://www.python.org/downloads/) (галочка **Add python.exe to PATH**).
-2. Установите **MySQL** или MariaDB, создайте базу командой из `C:\LoRA\bs-console\schema.sql`.
-3. Откройте командную строку:
+2. По умолчанию база — **SQLite**; MySQL для продакшена — схема `bs-console\schema.sql`.
+3. Запуск из корня распаковки: двойной клик **`Start.bat`**, либо `bs-console\install.bat` и `run.bat`.
 
-```bat
-cd /d C:\LoRA\bs-console
-install.bat
-copy configs\console.example.json configs\console.json
-```
+### Windows Server (копия с ноутбука)
 
-4. Отредактируйте `C:\LoRA\bs-console\configs\console.json` (адрес Vega Server, MySQL, DevEUI пар).
+Не копируйте **`bs-console\.venv`** — Python в `pyvenv.cfg` указывает на старый ПК, появится ошибка «Python at specified path was not found». Удалите `.venv` на сервере, установите Python 3.9+, запустите `Start.bat`. Или задайте `BS_PYTHON` (путь к `python.exe` или `py -3`) перед запуском.
 
 ## 4. Запуск
 
 ```bat
-cd /d C:\LoRA\bs-console
-run.bat
+C:\LoRA\Start.bat
 ```
+
+Параметры Vega — во вкладке **Настройки** в браузере.
 
 Браузер: http://127.0.0.1:8090/
 

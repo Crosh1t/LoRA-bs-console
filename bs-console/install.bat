@@ -1,11 +1,14 @@
 @echo off
-setlocal
+setlocal EnableExtensions
 cd /d "%~dp0"
-set "PY="
-if exist ".venv\Scripts\python.exe" set "PY=.venv\Scripts\python.exe"
-if not defined PY where py >nul 2>&1 && set "PY=py -3"
-if not defined PY set "PY=python"
-if not exist .venv\Scripts\python.exe %PY% -m venv .venv
-set "PY=.venv\Scripts\python.exe"
+call "%~dp0_ensure_venv.bat"
+if errorlevel 1 (
+  echo [BS Console] Install Python 3.9+ from python.org, tick Add to PATH
+  pause
+  exit /b 1
+)
 "%PY%" -m pip install -r requirements.txt
-echo OK — запуск: run.bat или из корня репозитория Start.bat
+if exist "..\lora-messenger\requirements.txt" (
+  "%PY%" -m pip install -r ..\lora-messenger\requirements.txt
+)
+echo OK - run run.bat or Start.bat from repo root
