@@ -11,12 +11,8 @@
     "fport": 2
   },
   "database": {
-    "driver": "mysql",
-    "host": "127.0.0.1",
-    "port": 3306,
-    "user": "bsconsole",
-    "password": "ЗАМЕНИТЕ",
-    "database": "bs_console"
+    "driver": "sqlite",
+    "sqlite_path": "data/bs_console.db"
   },
   "web": {
     "host": "127.0.0.1",

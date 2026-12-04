@@ -1,0 +1,7 @@
+BS Console — один запуск на Windows
+
+1. Двойной клик по Start.bat в корне репозитория.
+2. В браузере откройте «Настройки»: URL Vega Server, логин, пароль, FPort.
+3. База по умолчанию — SQLite (файл data/bs_console.db), MySQL можно включить в тех же настройках.
+
+Подробнее: README.md и user-manual-bs-console.md

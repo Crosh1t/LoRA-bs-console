@@ -15,13 +15,8 @@
 
 ## Быстрый старт (Windows)
 
-```bat
-cd /d C:\LoRA\bs-console
-install.bat
-copy configs\console.example.json configs\console.json
-run.bat
-```
+**Двойной клик по `Start.bat` в корне репозитория** — установит зависимости при первом запуске, откроет браузер на http://127.0.0.1:8090/ и вкладку **«Настройки»** (Vega Server, SQLite по умолчанию, при необходимости MySQL).
 
-Браузер: http://127.0.0.1:8090/
+Альтернатива из каталога `bs-console`: `install.bat` и `run.bat`.
 
 Секреты (`configs/console.json`, `launcher.json`, `.env`) в репозиторий не коммитятся — см. `.gitignore`.

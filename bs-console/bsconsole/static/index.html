@@ -10,22 +10,33 @@
     body { margin:0; font:15px/1.45 system-ui,sans-serif; background:var(--bg); color:var(--text); }
     header { padding:12px 20px; border-bottom:1px solid #2a3548; display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
     h1 { margin:0; font-size:1.2rem; }
+    nav { display:flex; gap:8px; margin-left:auto; }
+    nav button { background:transparent; border:1px solid #384861; color:var(--muted); }
+    nav button.active { background:#2d4a7a; border-color:#2d4a7a; color:#fff; }
     .pill { padding:4px 10px; border-radius:999px; font-size:12px; background:#243044; }
     .pill.ok { background:#1e3d32; color:var(--ok); }
     .pill.bad { background:#3d2428; color:var(--bad); }
-    main { display:grid; grid-template-columns:1fr 1fr; gap:12px; padding:12px; }
-  @media (max-width:900px){ main{ grid-template-columns:1fr; } }
+    main { display:none; gap:12px; padding:12px; }
+    main.panel-active { display:grid; grid-template-columns:1fr 1fr; }
+    @media (max-width:900px){ main.panel-active{ grid-template-columns:1fr; } }
     section { background:var(--card); border-radius:10px; padding:12px 14px; min-height:120px; }
     h2 { margin:0 0 10px; font-size:.95rem; color:var(--acc); }
     table { width:100%; border-collapse:collapse; font-size:13px; }
     th,td { text-align:left; padding:6px 4px; border-bottom:1px solid #2a3548; vertical-align:top; }
     input,select,button { font:inherit; }
-    input[type=text],input[type=number] { width:100%; background:#0f1419; border:1px solid #384861; color:var(--text); padding:5px 8px; border-radius:6px; }
+    input[type=text],input[type=number],input[type=password] { width:100%; background:#0f1419; border:1px solid #384861; color:var(--text); padding:5px 8px; border-radius:6px; }
     button { cursor:pointer; background:#2d4a7a; color:#fff; border:0; padding:6px 10px; border-radius:6px; margin:2px 0; }
     button.secondary { background:#384861; }
     .log { max-height:200px; overflow:auto; font-family:ui-monospace,monospace; font-size:12px; color:var(--muted); }
-    .hop-ok { color:var(--ok); }
-    .hop-bad { color:var(--bad); }
+    .form-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .form-grid label { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--muted); }
+    .form-grid label.full { grid-column:1/-1; }
+    .msg { padding:8px 10px; border-radius:8px; margin:8px 0; font-size:13px; }
+    .msg.ok { background:#1e3d32; color:var(--ok); }
+    .msg.bad { background:#3d2428; color:var(--bad); }
+    #wizard { position:fixed; inset:0; background:rgba(0,0,0,.65); display:none; align-items:center; justify-content:center; z-index:99; }
+    #wizard.open { display:flex; }
+    #wizard .card { background:var(--card); max-width:520px; width:90%; padding:20px; border-radius:12px; }
   </style>
 </head>
 <body>
@@ -33,8 +44,13 @@
     <h1 id="title">BS Console</h1>
     <span id="srv" class="pill bad">сервер …</span>
     <span id="gw" class="pill">БС …</span>
+    <nav>
+      <button type="button" id="tab-console" class="active">Консоль</button>
+      <button type="button" id="tab-settings">Настройки</button>
+    </nav>
   </header>
-  <main>
+
+  <main id="panel-console" class="panel-active">
     <section style="grid-column:1/-1">
       <h2>Пары каналов (НСУ ↔ концентратор, двунаправленно)</h2>
       <table id="channels">
@@ -57,16 +73,127 @@
       <div id="log" class="log"></div>
     </section>
   </main>
+
+  <main id="panel-settings">
+    <section style="grid-column:1/-1">
+      <h2>Настройки</h2>
+      <div id="settings-msg"></div>
+      <form id="settings-form" class="form-grid">
+        <label class="full">Заголовок окна
+          <input name="title" type="text" />
+        </label>
+        <label>Уровень логов
+          <select name="log_level"><option>DEBUG</option><option selected>INFO</option><option>WARNING</option><option>ERROR</option></select>
+        </label>
+        <label>Веб-порт
+          <input name="web_port" type="number" min="1024" max="65535" />
+        </label>
+        <h2 style="grid-column:1/-1;margin-top:8px">Vega Server</h2>
+        <label class="full">WebSocket URL
+          <input name="server_url" type="text" placeholder="ws://192.168.1.10:8002/" />
+        </label>
+        <label>Логин
+          <input name="server_login" type="text" />
+        </label>
+        <label>Пароль
+          <input name="server_password" type="password" autocomplete="current-password" />
+        </label>
+        <label>FPort
+          <input name="server_fport" type="number" min="1" max="255" />
+        </label>
+        <h2 style="grid-column:1/-1;margin-top:8px">База данных</h2>
+        <label>Режим
+          <select name="db_driver" id="db_driver">
+            <option value="sqlite">SQLite (по умолчанию, файл на диске)</option>
+            <option value="mysql">MySQL / MariaDB</option>
+          </select>
+        </label>
+        <label id="lbl_sqlite">Файл SQLite
+          <input name="sqlite_path" type="text" placeholder="data/bs_console.db" />
+        </label>
+        <label class="mysql-field">Хост MySQL
+          <input name="mysql_host" type="text" />
+        </label>
+        <label class="mysql-field">Порт
+          <input name="mysql_port" type="number" />
+        </label>
+        <label class="mysql-field">Пользователь
+          <input name="mysql_user" type="text" />
+        </label>
+        <label class="mysql-field">Пароль MySQL
+          <input name="mysql_password" type="password" />
+        </label>
+        <label class="mysql-field full">Имя базы
+          <input name="mysql_database" type="text" />
+        </label>
+        <div style="grid-column:1/-1;margin-top:12px;display:flex;gap:8px">
+          <button type="submit">Сохранить</button>
+          <span style="color:var(--muted);font-size:13px;align-self:center">После смены MySQL перезапустите приложение</span>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <div id="wizard">
+    <div class="card">
+      <h2>Первый запуск</h2>
+      <p style="color:var(--muted)">Укажите адрес и учётную запись <strong>IOT Vega Server</strong>. База по умолчанию — SQLite, MySQL не обязателен.</p>
+      <button type="button" id="wizard-go">Открыть настройки</button>
+      <button type="button" class="secondary" id="wizard-later">Позже</button>
+    </div>
+  </div>
+
   <script>
     const $ = (s) => document.querySelector(s);
-  const DIR = {
+    const DIR = {
       nsu_in: 'приём НСУ', conc_out: '→ конц.', conc_in: 'приём конц.', nsu_out: '→ НСУ',
       service_in: 'служеб. вх.', service_out: 'служеб. исх.'
     };
     let state = {};
+    let settingsDraft = null;
+
+    function showPanel(name) {
+      $('#panel-console').classList.toggle('panel-active', name === 'console');
+      $('#panel-settings').classList.toggle('panel-active', name === 'settings');
+      $('#tab-console').classList.toggle('active', name === 'console');
+      $('#tab-settings').classList.toggle('active', name === 'settings');
+    }
+
+    $('#tab-console').onclick = () => showPanel('console');
+    $('#tab-settings').onclick = () => { showPanel('settings'); fillSettingsForm(state.settings || settingsDraft); };
+
+    function toggleDbFields() {
+      const mysql = $('#db_driver').value === 'mysql';
+      document.querySelectorAll('.mysql-field').forEach(el => el.style.display = mysql ? '' : 'none');
+      $('#lbl_sqlite').style.display = mysql ? 'none' : '';
+    }
+    $('#db_driver').onchange = toggleDbFields;
+
+    function fillSettingsForm(s) {
+      if (!s) return;
+      const f = $('#settings-form');
+      f.title.value = s.title || '';
+      f.log_level.value = (s.log_level || 'INFO').toUpperCase();
+      f.web_port.value = (s.web || {}).port || 8090;
+      const srv = s.server || {};
+      f.server_url.value = srv.url || '';
+      f.server_login.value = srv.login || '';
+      f.server_password.value = srv.password || '';
+      f.server_fport.value = srv.fport != null ? srv.fport : 2;
+      const db = s.database || {};
+      f.db_driver.value = db.driver || 'sqlite';
+      f.sqlite_path.value = db.sqlite_path || 'data/bs_console.db';
+      f.mysql_host.value = db.host || '127.0.0.1';
+      f.mysql_port.value = db.port || 3306;
+      f.mysql_user.value = db.user || '';
+      f.mysql_password.value = db.password || '';
+      f.mysql_database.value = db.database || 'bs_console';
+      toggleDbFields();
+    }
 
     function render(s) {
       state = s;
+      if (s.settings) settingsDraft = s.settings;
       if (s.direction_labels) Object.assign(DIR, s.direction_labels);
       $('#title').textContent = s.title || 'BS Console';
       const srv = $('#srv');
@@ -75,6 +202,10 @@
       const gw = $('#gw');
       gw.textContent = s.gateway_online ? ('БС ' + (s.gateway_id || 'online')) : 'БС нет данных';
       gw.className = 'pill ' + (s.gateway_online ? 'ok' : '');
+
+      if (s.setup_required && !sessionStorage.getItem('wizard_dismissed')) {
+        $('#wizard').classList.add('open');
+      }
 
       const tb = $('#channels tbody');
       tb.innerHTML = '';
@@ -117,6 +248,51 @@
         new Date(l.ts*1000).toLocaleTimeString() + ' ' + l.text
       ).join('<br>') || '—';
     }
+
+    $('#wizard-go').onclick = () => {
+      $('#wizard').classList.remove('open');
+      showPanel('settings');
+      fillSettingsForm(state.settings || settingsDraft);
+    };
+    $('#wizard-later').onclick = () => {
+      sessionStorage.setItem('wizard_dismissed', '1');
+      $('#wizard').classList.remove('open');
+    };
+
+    $('#settings-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const body = {
+        title: f.title.value,
+        log_level: f.log_level.value,
+        web: { host: '127.0.0.1', port: parseInt(f.web_port.value, 10) || 8090 },
+        server: {
+          type: 'vega',
+          url: f.server_url.value.trim(),
+          login: f.server_login.value.trim(),
+          password: f.server_password.value,
+          fport: parseInt(f.server_fport.value, 10) || 2
+        },
+        database: f.db_driver.value === 'mysql' ? {
+          driver: 'mysql',
+          host: f.mysql_host.value,
+          port: parseInt(f.mysql_port.value, 10) || 3306,
+          user: f.mysql_user.value,
+          password: f.mysql_password.value,
+          database: f.mysql_database.value
+        } : {
+          driver: 'sqlite',
+          sqlite_path: f.sqlite_path.value.trim() || 'data/bs_console.db'
+        }
+      };
+      const r = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const j = await r.json();
+      const box = $('#settings-msg');
+      if (j.warning) box.innerHTML = `<div class="msg bad">${j.warning}</div>`;
+      else if (j.db_ok) box.innerHTML = `<div class="msg ok">Сохранено. ${j.transport_note || ''} ${j.restart_db ? 'Перезапустите приложение для смены БД.' : ''}</div>`;
+      else box.innerHTML = `<div class="msg bad">Ошибка БД: ${j.db_message || '?'}</div>`;
+      refresh();
+    };
 
     async function saveChannel(id) {
       const fields = {};
@@ -166,6 +342,9 @@
       };
       ws.onclose = () => setTimeout(connectWs, 2000);
     }
+
+    if (location.search.includes('setup=1')) showPanel('settings');
+    toggleDbFields();
     refresh();
     connectWs();
   </script>

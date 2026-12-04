@@ -55,12 +55,27 @@ class BsConsoleApp:
 
     async def stop(self) -> None:
         self.autosend.stop_all()
+        await self._stop_transport()
+
+    async def _stop_transport(self) -> None:
         if self._loop_task:
             self._loop_task.cancel()
             try:
                 await self._loop_task
             except asyncio.CancelledError:
                 pass
+            self._loop_task = None
+
+    async def reload_transport(self, server_cfg: dict) -> None:
+        await self._stop_transport()
+        self.cfg["server"] = server_cfg
+        self.transport = make_server_transport(
+            server_cfg,
+            self._on_uplink,
+            self._on_server_status,
+            self._on_downlink_status,
+        )
+        self._loop_task = asyncio.create_task(self.transport.run())
 
     def _reload_autosend(self) -> None:
         self.autosend.stop_all()
@@ -246,11 +261,11 @@ class BsConsoleApp:
         self._log(f"Канал {ch.id}: пересылка на НСУ — {detail}", "info" if ok else "warn")
 
     # ------------------------------------------------------------------ API
-    def snapshot(self) -> dict:
+    def snapshot(self, *, setup_required: bool = False, settings: Optional[dict] = None) -> dict:
         msgs = self.db.recent_messages(limit=80)
         for m in msgs:
             m["direction_label"] = DIR_LABELS.get(m.get("direction", ""), m.get("direction"))
-        return {
+        out = {
             "title": self.title,
             "server_ok": self.server_ok,
             "server_status": self.server_status,
@@ -261,7 +276,11 @@ class BsConsoleApp:
             "line_tests": self.db.recent_line_tests(limit=15),
             "logs": self._logs[-100:],
             "direction_labels": DIR_LABELS,
+            "setup_required": setup_required,
         }
+        if settings is not None:
+            out["settings"] = settings
+        return out
 
     def update_channel(self, data: dict) -> ChannelPair:
         ch = self.db.upsert_channel(data)

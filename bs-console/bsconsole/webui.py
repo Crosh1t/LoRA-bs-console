@@ -3,17 +3,44 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Set
+from typing import Awaitable, Callable, Dict, Optional, Set
 
 from aiohttp import WSMsgType, web
 
 from .app import BsConsoleApp
+from .config_store import (
+    merge_settings,
+    needs_setup,
+    public_settings,
+    resolve_sqlite_path,
+    save_config,
+    test_database,
+)
 
 STATIC = Path(__file__).parent / "static"
+log = logging.getLogger("bsconsole.web")
 
 
-def build_app(core: BsConsoleApp) -> web.Application:
+@dataclass
+class WebContext:
+    core: BsConsoleApp
+    config_path: Path
+    config_dir: Path
+    get_cfg: Callable[[], dict]
+    set_cfg: Callable[[dict], None]
+    on_settings_saved: Optional[Callable[[dict, dict], Awaitable[Dict]]] = None
+
+    def snapshot_payload(self) -> dict:
+        return self.core.snapshot(
+            setup_required=needs_setup(self.get_cfg()),
+            settings=public_settings(self.get_cfg()),
+        )
+
+
+def build_app(ctx: WebContext) -> web.Application:
     app = web.Application()
     sockets: Set[web.WebSocketResponse] = set()
 
@@ -25,25 +52,62 @@ def build_app(core: BsConsoleApp) -> web.Application:
                 continue
             asyncio.ensure_future(ws.send_str(data))
 
-    @web.middleware
-    async def push_updates(request: web.Request, handler):
-        resp = await handler(request)
-        return resp
-
-    app.middlewares.append(push_updates)
-
     async def index(_: web.Request) -> web.Response:
         return web.FileResponse(STATIC / "index.html")
 
     async def api_snapshot(_: web.Request) -> web.Response:
-        return web.json_response(core.snapshot(), dumps=lambda o: json.dumps(o, ensure_ascii=False, default=str))
+        snap = ctx.snapshot_payload()
+        return web.json_response(snap, dumps=lambda o: json.dumps(o, ensure_ascii=False, default=str))
+
+    async def api_settings(request: web.Request) -> web.Response:
+        if request.method == "GET":
+            return web.json_response(
+                {
+                    "settings": public_settings(ctx.get_cfg()),
+                    "setup_required": needs_setup(ctx.get_cfg()),
+                },
+                dumps=lambda o: json.dumps(o, ensure_ascii=False, default=str),
+            )
+        body = await request.json()
+        prev = ctx.get_cfg()
+        merged = merge_settings(prev, body)
+        db_cfg = resolve_sqlite_path(merged.get("database") or {}, ctx.config_dir)
+        merged["database"] = db_cfg
+        db_ok, db_msg = test_database(db_cfg)
+        save_config(ctx.config_path, merged)
+        ctx.set_cfg(merged)
+        ctx.core.title = merged.get("title", ctx.core.title)
+        server_changed = (prev.get("server") or {}) != (merged.get("server") or {})
+        restart_web = (prev.get("web") or {}) != (merged.get("web") or {})
+        restart_db = (prev.get("database") or {}) != (merged.get("database") or {})
+        transport_note = ""
+        if server_changed:
+            await ctx.core.reload_transport(merged["server"])
+            transport_note = "транспорт Vega переподключён"
+        extra = {}
+        if ctx.on_settings_saved:
+            extra = await ctx.on_settings_saved(merged, {"db_ok": db_ok, "restart_db": restart_db})
+        resp = {
+            "ok": True,
+            "db_ok": db_ok,
+            "db_message": db_msg,
+            "transport_note": transport_note,
+            "setup_required": needs_setup(merged),
+            "restart_web": restart_web,
+            "restart_db": restart_db,
+            **extra,
+        }
+        if not db_ok:
+            resp["warning"] = f"настройки сохранены, но БД: {db_msg}"
+        broadcast({"event": "snapshot", **ctx.snapshot_payload()})
+        return web.json_response(resp, dumps=lambda o: json.dumps(o, ensure_ascii=False, default=str))
 
     async def api_channels(request: web.Request) -> web.Response:
         if request.method == "GET":
-            return web.json_response([c.to_dict() for c in core.db.list_channels()])
+            return web.json_response([c.to_dict() for c in ctx.core.db.list_channels()])
         body = await request.json()
-        ch = core.update_channel(body)
-        broadcast({"event": "snapshot", **core.snapshot()})
+        ch = ctx.core.update_channel(body)
+        broadcast({"event": "snapshot", **ctx.snapshot_payload()})
         return web.json_response(ch.to_dict())
 
     async def api_line_test(request: web.Request) -> web.Response:
@@ -58,7 +122,7 @@ def build_app(core: BsConsoleApp) -> web.Application:
         if mode is None:
             mode = request.query.get("mode")
         try:
-            summary = await core.run_line_test(cid, mode)
+            summary = await ctx.core.run_line_test(cid, mode)
         except ValueError as exc:
             return web.json_response({"error": str(exc)}, status=400)
         broadcast({"event": "line_test", "result": summary})
@@ -68,21 +132,21 @@ def build_app(core: BsConsoleApp) -> web.Application:
         body = await request.json()
         cid = int(body["channel_id"])
         sec = body.get("interval_sec")
-        ch = core.db.get_channel(cid)
+        ch = ctx.core.db.get_channel(cid)
         if not ch:
             return web.json_response({"error": "канал не найден"}, status=404)
         data = ch.to_dict()
         data["autosend_sec"] = int(sec) if sec else None
-        core.update_channel(data)
+        ctx.core.update_channel(data)
         return web.json_response({"ok": True, "autosend_sec": data["autosend_sec"]})
 
     async def ws_handler(request: web.Request) -> web.WebSocketResponse:
         ws = web.WebSocketResponse(heartbeat=30)
         await ws.prepare(request)
         sockets.add(ws)
-        snap = core.snapshot()
-        snap["channels"] = [c.to_dict() for c in core.db.list_channels()]
-        await ws.send_str(json.dumps({"event": "snapshot", **snap}, ensure_ascii=False, default=str))
+        await ws.send_str(
+            json.dumps({"event": "snapshot", **ctx.snapshot_payload()}, ensure_ascii=False, default=str)
+        )
         try:
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
@@ -93,18 +157,22 @@ def build_app(core: BsConsoleApp) -> web.Application:
                     continue
                 if req.get("action") == "line_test":
                     cid = int(req.get("channel_id", 0))
-                    summary = await core.run_line_test(cid, req.get("mode"))
-                    await ws.send_str(json.dumps({"event": "line_test", "result": summary}, ensure_ascii=False))
+                    summary = await ctx.core.run_line_test(cid, req.get("mode"))
+                    await ws.send_str(
+                        json.dumps({"event": "line_test", "result": summary}, ensure_ascii=False)
+                    )
                 elif req.get("action") == "refresh":
-                    snap = core.snapshot()
-                    snap["channels"] = [c.to_dict() for c in core.db.list_channels()]
-                    await ws.send_str(json.dumps({"event": "snapshot", **snap}, ensure_ascii=False, default=str))
+                    await ws.send_str(
+                        json.dumps({"event": "snapshot", **ctx.snapshot_payload()}, ensure_ascii=False, default=str)
+                    )
         finally:
             sockets.discard(ws)
         return ws
 
     app.router.add_get("/", index)
     app.router.add_get("/api/snapshot", api_snapshot)
+    app.router.add_get("/api/settings", api_settings)
+    app.router.add_post("/api/settings", api_settings)
     app.router.add_route("*", "/api/channels", api_channels)
     app.router.add_post("/api/channels/{id}/line-test", api_line_test)
     app.router.add_post("/api/autosend", api_autosend)
@@ -113,8 +181,8 @@ def build_app(core: BsConsoleApp) -> web.Application:
     return app
 
 
-async def run_web(core: BsConsoleApp, host: str, port: int) -> None:
-    app = build_app(core)
+async def run_web(ctx: WebContext, host: str, port: int) -> None:
+    app = build_app(ctx)
     runner = web.AppRunner(app)
     await runner.setup()
     site = web.TCPSite(runner, host, port)

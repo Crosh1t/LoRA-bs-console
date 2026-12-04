@@ -1,9 +1,11 @@
 @echo off
+setlocal
 cd /d "%~dp0"
-if not exist .venv\Scripts\python.exe (
-  py -3 -m venv .venv
-)
-call .venv\Scripts\activate.bat
-pip install -r requirements.txt
-pip install -r ..\lora-messenger\requirements.txt
-echo OK
+set "PY="
+if exist ".venv\Scripts\python.exe" set "PY=.venv\Scripts\python.exe"
+if not defined PY where py >nul 2>&1 && set "PY=py -3"
+if not defined PY set "PY=python"
+if not exist .venv\Scripts\python.exe %PY% -m venv .venv
+set "PY=.venv\Scripts\python.exe"
+"%PY%" -m pip install -r requirements.txt
+echo OK — запуск: run.bat или из корня репозитория Start.bat

@@ -1,6 +1,6 @@
 # BS Console
 
-Веб-консоль на **ПК оператора** (WebSocket к **IOT Vega Server** на Linux-концентраторе, **MySQL** на ПК): до **4 пар** SH-2, **двунаправленная** пересылка НСУ↔концентратор, журнал в MySQL, **тест линии** (прямой / обратный / оба), **автоотправка** (интервал от **1 с**, цель conc/nsu/both).
+Веб-консоль на **ПК оператора** (WebSocket к **IOT Vega Server** на Linux-концентраторе, **SQLite** по умолчанию или **MySQL**): до **4 пар** SH-2, **двунаправленная** пересылка НСУ↔концентратор, журнал в БД, **тест линии** (прямой / обратный / оба), **автоотправка** (интервал от **1 с**, цель conc/nsu/both).
 
 Схема проекта (LoRaWAN без замены протокола САИ ПС на эфире):
 
@@ -12,7 +12,7 @@
                         SH-2 конц. ─ RS-232 ─ концентратор / ООД
 ```
 
-Интеграция с Vega Server переиспользует пакет [`../lora-messenger`](../lora-messenger) (`loramsg.transports`, обёртка SH-2). Мессенджер **не изменяется**.
+Интеграция с Vega Server использует встроенный `vendor/loramsg` (копия транспорта из lora-messenger); при наличии соседней папки `lora-messenger` она тоже подхватывается.
 
 Документы:
 
@@ -22,7 +22,7 @@
 ## Требования
 
 - Python 3.9+
-- MySQL 8+ / MariaDB 10.5+ (схема — `schema.sql`)
+- Для продакшена: MySQL 8+ / MariaDB 10.5+ (схема — `schema.sql`); для первого запуска достаточно SQLite (вкладка **Настройки** в веб-UI)
 - IOT Vega Server (типично на Linux-концентраторе, см. [`user-manual.md`](../user-manual.md) §7А)
 - Зарегистрированные SH-2 в классе **C**, прозрачный канал, **FPort 2** (как для мессенджера)
 
@@ -30,18 +30,9 @@
 
 ### Windows
 
-```bat
-install.bat
-copy configs\console.example.json configs\console.json
-```
+Из корня репозитория: **двойной клик `Start.bat`**. Или в этом каталоге: `install.bat`, затем `run.bat`.
 
-Отредактируйте `configs\console.json`: `server.url`, учётная запись Vega с `send_data` и онлайн-приёмом UPLINK, параметры MySQL.
-
-```bat
-run.bat
-```
-
-Откройте http://127.0.0.1:8090/
+Параметры Vega и БД — во вкладке **Настройки** в браузере (http://127.0.0.1:8090/). Файл `configs/console.json` создаётся автоматически из примера.
 
 ### Linux
 
@@ -96,8 +87,8 @@ chmod +x run.sh
 ## Проверка (юнит-тесты)
 
 ```bash
-cd docs/bs-console
-export PYTHONPATH="$PWD:$PWD/../lora-messenger"
+cd bs-console
+export PYTHONPATH="$PWD/vendor:$PWD"
 python3 -m unittest discover -s tests -v
 ```
 
