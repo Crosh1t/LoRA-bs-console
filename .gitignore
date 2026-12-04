@@ -4,6 +4,7 @@ __pycache__/
 configs/console.json
 bs-console/data/
 bs-console/configs/console.json
+bs-console/configs/python.cmd
 configs/my-*.json
 launcher.json
 .env

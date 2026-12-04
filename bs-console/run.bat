@@ -4,14 +4,11 @@ cd /d "%~dp0"
 chcp 65001 >nul
 set PYTHONUTF8=1
 
-set "PY="
-if exist ".venv\Scripts\python.exe" set "PY=.venv\Scripts\python.exe"
-if not defined PY where py >nul 2>&1 && set "PY=py -3"
-if not defined PY set "PY=python"
-
-if not exist ".venv\Scripts\python.exe" (
-  %PY% -m venv .venv
-  set "PY=.venv\Scripts\python.exe"
+call "%~dp0_ensure_venv.bat"
+if errorlevel 1 (
+  echo [BS Console] Install Python 3.9+ from python.org, tick Add to PATH
+  pause
+  exit /b 1
 )
 
 "%PY%" -m pip install -q -r requirements.txt
