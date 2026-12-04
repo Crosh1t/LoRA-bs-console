@@ -288,9 +288,11 @@
       const r = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const j = await r.json();
       const box = $('#settings-msg');
-      if (j.warning) box.innerHTML = `<div class="msg bad">${j.warning}</div>`;
-      else if (j.db_ok) box.innerHTML = `<div class="msg ok">Сохранено. ${j.transport_note || ''} ${j.restart_db ? 'Перезапустите приложение для смены БД.' : ''}</div>`;
-      else box.innerHTML = `<div class="msg bad">Ошибка БД: ${j.db_message || '?'}</div>`;
+      if (!r.ok) {
+        box.innerHTML = `<div class="msg bad">Настройки не сохранены. ${j.db_message || j.error || 'ошибка БД'}</div>`;
+        return;
+      }
+      box.innerHTML = `<div class="msg ok">Сохранено. ${j.transport_note || ''} ${j.restart_db ? 'Перезапустите приложение для смены БД.' : ''}</div>`;
       refresh();
     };
 

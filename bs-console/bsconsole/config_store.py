@@ -5,7 +5,8 @@ import json
 from pathlib import Path
 from typing import Any, Dict, Tuple
 
-PLACEHOLDER_MARKS = ("ЗАМЕНИТЕ", "CHANGE", "XXXX")
+PLACEHOLDER_MARKS = ("ЗАМЕНИТЕ", "CHANGE_ME", "CHANGE", "XXXX")
+LEGACY_MYSQL_PLACEHOLDER = "ЗАМЕНИТЕ"
 
 
 def is_placeholder(value: str | None) -> bool:
@@ -38,15 +39,58 @@ def resolve_sqlite_path(db_cfg: dict, config_dir: Path) -> dict:
     return out
 
 
+def sqlite_default_database() -> Dict[str, Any]:
+    return {"driver": "sqlite", "sqlite_path": "data/bs_console.db"}
+
+
+def mysql_needs_sqlite_fallback(db_cfg: dict) -> bool:
+    if db_cfg.get("driver", "sqlite") != "mysql":
+        return False
+    pwd = db_cfg.get("password") or ""
+    if pwd == LEGACY_MYSQL_PLACEHOLDER:
+        return True
+    from .db import mysql_password_latin1_ok
+
+    if not mysql_password_latin1_ok(pwd):
+        return True
+    return False
+
+
+def apply_sqlite_fallback(cfg: dict, example_path: Path | None = None) -> Tuple[dict, bool]:
+    """Старый шаблон MySQL с «ЗАМЕНИТЕ» или non-latin1 паролем → SQLite."""
+    db = cfg.get("database") or {}
+    if not mysql_needs_sqlite_fallback(db):
+        return cfg, False
+    example_db = sqlite_default_database()
+    if example_path and example_path.is_file():
+        ex_db = load_config(example_path).get("database") or {}
+        if ex_db.get("driver") == "sqlite":
+            example_db = {
+                "driver": "sqlite",
+                "sqlite_path": ex_db.get("sqlite_path", "data/bs_console.db"),
+            }
+    return {**cfg, "database": dict(example_db)}, True
+
+
 def test_database(db_cfg: dict) -> Tuple[bool, str]:
-    from .db import Database
+    from .db import Database, DatabaseError
 
     cfg = dict(db_cfg)
+    if cfg.get("driver", "sqlite") == "mysql":
+        pwd = cfg.get("password") or ""
+        from .db import assert_mysql_password_latin1
+
+        try:
+            assert_mysql_password_latin1(pwd)
+        except DatabaseError as exc:
+            return False, str(exc)
     try:
         db = Database(cfg)
         db.list_channels()
         db.close()
         return True, "подключение к БД успешно"
+    except DatabaseError as exc:
+        return False, str(exc)
     except Exception as exc:
         return False, str(exc)
 

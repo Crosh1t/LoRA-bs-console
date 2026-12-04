@@ -74,6 +74,17 @@ def build_app(ctx: WebContext) -> web.Application:
         db_cfg = resolve_sqlite_path(merged.get("database") or {}, ctx.config_dir)
         merged["database"] = db_cfg
         db_ok, db_msg = test_database(db_cfg)
+        if not db_ok:
+            return web.json_response(
+                {
+                    "ok": False,
+                    "db_ok": False,
+                    "db_message": db_msg,
+                    "error": db_msg,
+                },
+                status=400,
+                dumps=lambda o: json.dumps(o, ensure_ascii=False, default=str),
+            )
         save_config(ctx.config_path, merged)
         ctx.set_cfg(merged)
         ctx.core.title = merged.get("title", ctx.core.title)
@@ -97,8 +108,6 @@ def build_app(ctx: WebContext) -> web.Application:
             "restart_db": restart_db,
             **extra,
         }
-        if not db_ok:
-            resp["warning"] = f"настройки сохранены, но БД: {db_msg}"
         broadcast({"event": "snapshot", **ctx.snapshot_payload()})
         return web.json_response(resp, dumps=lambda o: json.dumps(o, ensure_ascii=False, default=str))
 

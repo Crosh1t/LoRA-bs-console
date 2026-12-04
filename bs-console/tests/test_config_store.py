@@ -3,9 +3,11 @@ import unittest
 from pathlib import Path
 
 from bsconsole.config_store import (
+    apply_sqlite_fallback,
     is_placeholder,
     load_config,
     merge_settings,
+    mysql_needs_sqlite_fallback,
     needs_setup,
     resolve_sqlite_path,
     save_config,
@@ -45,6 +47,29 @@ class TestConfigStore(unittest.TestCase):
         self.assertEqual(out["server"]["url"], "ws://a/")
         self.assertEqual(out["server"]["password"], "p")
         self.assertEqual(out["title"], "T")
+
+    def test_mysql_password_charset_precheck(self):
+        ok, msg = test_database(
+            {
+                "driver": "mysql",
+                "host": "127.0.0.1",
+                "user": "u",
+                "password": "ЗАМЕНИТЕ",
+                "database": "bs_console",
+            }
+        )
+        self.assertFalse(ok)
+        self.assertIn("Latin-1", msg)
+
+    def test_sqlite_fallback_legacy_mysql(self):
+        cfg = {
+            "server": {"password": "ok"},
+            "database": {"driver": "mysql", "password": "ЗАМЕНИТЕ", "user": "x"},
+        }
+        self.assertTrue(mysql_needs_sqlite_fallback(cfg["database"]))
+        out, fixed = apply_sqlite_fallback(cfg)
+        self.assertTrue(fixed)
+        self.assertEqual(out["database"]["driver"], "sqlite")
 
     def test_resolve_sqlite_creates_parent(self):
         with tempfile.TemporaryDirectory() as td:

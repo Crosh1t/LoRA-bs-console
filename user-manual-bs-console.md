@@ -91,7 +91,9 @@ nano configs/console.json
 Обязательные поля конфига:
 
 - `server.url`, `login`, `password`;
-- `database.*` для MySQL.
+- для MySQL — `database.*` (пароль только ASCII/Latin-1); по умолчанию достаточно **SQLite** из `console.example.json`.
+
+**Если при запуске на Windows:** `UnicodeEncodeError: latin-1 codec can't encode` — удалите `configs/console.json` и перезапустите (`Start.bat` / `run.bat` скопируют новый шаблон с SQLite). Старый шаблон с `database.driver: mysql` и паролем «ЗАМЕНИТЕ» недопустим.
 
 ---
 

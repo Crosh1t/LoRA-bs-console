@@ -1,6 +1,6 @@
 import unittest
 
-from bsconsole.db import Database
+from bsconsole.db import Database, DatabaseError, assert_mysql_password_latin1, mysql_password_latin1_ok
 
 
 class TestDatabase(unittest.TestCase):
@@ -24,6 +24,12 @@ class TestDatabase(unittest.TestCase):
         )
         self.assertEqual(mid, 1)
         self.assertEqual(len(self.db.recent_messages(1)), 1)
+
+    def test_mysql_password_latin1(self):
+        self.assertFalse(mysql_password_latin1_ok("ЗАМЕНИТЕ"))
+        self.assertTrue(mysql_password_latin1_ok("secret"))
+        with self.assertRaises(DatabaseError):
+            assert_mysql_password_latin1("пароль")
 
     def test_bidirectional_directions_and_autosend_target(self):
         self.db.upsert_channel({

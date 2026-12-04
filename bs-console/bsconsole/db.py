@@ -59,6 +59,52 @@ CREATE TABLE IF NOT EXISTS line_test_hops (
 );
 """
 
+_MYSQL_LATIN1_MSG = (
+    "Пароль MySQL содержит символы вне Latin-1 (например кириллицу в шаблоне «ЗАМЕНИТЕ»). "
+    "Используйте пароль только из ASCII/Latin-1, выберите SQLite в настройках или удалите "
+    "configs/console.json и пересоздайте из console.example.json. "
+    "(PyMySQL native auth encodes password as latin-1.)"
+)
+
+
+class DatabaseError(Exception):
+    """Ошибка конфигурации или подключения к БД."""
+
+
+def mysql_password_latin1_ok(password: str | None) -> bool:
+    if password is None or password == "":
+        return True
+    try:
+        str(password).encode("latin-1")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
+def assert_mysql_password_latin1(password: str | None) -> None:
+    if not mysql_password_latin1_ok(password):
+        raise DatabaseError(_MYSQL_LATIN1_MSG)
+
+
+def _connect_mysql(cfg: dict):
+    import pymysql
+
+    password = cfg.get("password", "") or ""
+    assert_mysql_password_latin1(password)
+    try:
+        return pymysql.connect(
+            host=cfg.get("host", "127.0.0.1"),
+            port=int(cfg.get("port", 3306)),
+            user=cfg["user"],
+            password=password,
+            database=cfg.get("database", "bs_console"),
+            charset="utf8mb4",
+            autocommit=True,
+            cursorclass=pymysql.cursors.DictCursor,
+        )
+    except UnicodeEncodeError as exc:
+        raise DatabaseError(_MYSQL_LATIN1_MSG) from exc
+
 
 @dataclass
 class ChannelPair:
@@ -97,7 +143,7 @@ class ChannelPair:
 class Database:
     def __init__(self, cfg: dict) -> None:
         self.cfg = cfg
-        self.driver = cfg.get("driver", "mysql")
+        self.driver = cfg.get("driver", "sqlite")
         self._lock = threading.Lock()
         if self.driver == "sqlite":
             path = cfg.get("sqlite_path", ":memory:")
@@ -107,18 +153,7 @@ class Database:
             self._ensure_sqlite_columns()
             self._seed_sqlite()
         else:
-            import pymysql
-
-            self._conn = pymysql.connect(
-                host=cfg.get("host", "127.0.0.1"),
-                port=int(cfg.get("port", 3306)),
-                user=cfg["user"],
-                password=cfg.get("password", ""),
-                database=cfg.get("database", "bs_console"),
-                charset="utf8mb4",
-                autocommit=True,
-                cursorclass=pymysql.cursors.DictCursor,
-            )
+            self._conn = _connect_mysql(cfg)
 
     def _ensure_sqlite_columns(self) -> None:
         cur = self._conn.cursor()

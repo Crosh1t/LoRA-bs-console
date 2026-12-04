@@ -7,7 +7,7 @@
     "type": "vega",
     "url": "ws://192.168.1.10:8002/",
     "login": "bsconsole",
-    "password": "ЗАМЕНИТЕ",
+    "password": "CHANGE_ME",
     "fport": 2
   },
   "database": {

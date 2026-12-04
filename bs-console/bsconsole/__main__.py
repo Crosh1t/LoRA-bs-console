@@ -8,15 +8,18 @@ import webbrowser
 from pathlib import Path
 
 from .app import BsConsoleApp
-from .config_store import load_config, needs_setup, resolve_sqlite_path
+from .config_store import apply_sqlite_fallback, load_config, needs_setup, resolve_sqlite_path, save_config
 from .db import Database
 from .webui import WebContext, run_web
 
 
-def _ensure_console_json(example: Path, target: Path) -> None:
+def _ensure_console_json(example: Path, target: Path) -> bool:
+    """Копирует example → target, если target отсутствует. Возвращает True при новой копии."""
     if not target.is_file() and example.is_file():
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(example.read_text(encoding="utf-8"), encoding="utf-8")
+        return True
+    return False
 
 
 def main() -> None:
@@ -26,8 +29,13 @@ def main() -> None:
     args = ap.parse_args()
     cfg_path = Path(args.config).resolve()
     config_dir = cfg_path.parent
-    _ensure_console_json(config_dir / "console.example.json", cfg_path)
-    cfg_holder: dict = {"data": load_config(cfg_path)}
+    example_path = config_dir / "console.example.json"
+    _ensure_console_json(example_path, cfg_path)
+    cfg = load_config(cfg_path)
+    cfg, db_fixed = apply_sqlite_fallback(cfg, example_path)
+    if db_fixed:
+        save_config(cfg_path, cfg)
+    cfg_holder: dict = {"data": cfg}
 
     def get_cfg() -> dict:
         return cfg_holder["data"]
@@ -37,6 +45,12 @@ def main() -> None:
 
     cfg = get_cfg()
     logging.basicConfig(level=getattr(logging, cfg.get("log_level", "INFO").upper(), logging.INFO))
+    if db_fixed:
+        logging.getLogger("bsconsole").warning(
+            "В configs/console.json была MySQL с шаблонным/не-Latin-1 паролем — "
+            "переключено на SQLite (data/bs_console.db). "
+            "Для MySQL задайте пароль в ASCII/Latin-1 во вкладке «Настройки»."
+        )
     db_cfg = resolve_sqlite_path(cfg.get("database", {}), config_dir)
     cfg["database"] = db_cfg
     db = Database(db_cfg)
