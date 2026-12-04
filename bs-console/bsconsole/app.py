@@ -1,18 +1,27 @@
-"""Ядро: приём uplink с SH-2 НСУ → MySQL → пересылка на SH-2 концентратора."""
+"""Ядро: двунаправленный мост НСУ ↔ MySQL ↔ концентратор через SH-2 и Vega Server."""
 from __future__ import annotations
 
 import asyncio
 import logging
 import time
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional
 
 from .autosend import AutoSendScheduler
 from .db import ChannelPair, Database
-from .line_test import HopId, LineTestRun, new_run
-from .service_frame import make_line_test, make_service, parse
+from .line_test import HopId, LineTestMode, LineTestRun, new_run, parse_line_test_mode
+from .service_frame import TYPE_LINE_TEST, make_line_test, make_service, new_test_token, parse
 from .vega_bridge import Sh2Reassembler, UplinkMeta, sh2_wrap_downlink, make_server_transport
 
 log = logging.getLogger("bsconsole")
+
+DIR_LABELS = {
+    "nsu_in": "приём НСУ",
+    "conc_out": "→ концентратор",
+    "conc_in": "приём конц.",
+    "nsu_out": "→ НСУ",
+    "service_in": "служебный приём",
+    "service_out": "служебная отпр.",
+}
 
 
 class BsConsoleApp:
@@ -28,6 +37,7 @@ class BsConsoleApp:
         self._pending_tests: Dict[str, LineTestRun] = {}
         self._test_by_channel: Dict[int, LineTestRun] = {}
         self._service_seq: Dict[int, int] = {i: 0 for i in range(1, 5)}
+        self._autosend_leg: Dict[int, str] = {}
         self._logs: List[dict] = []
         self.autosend = AutoSendScheduler(self._autosend_one, min_interval=float(cfg.get("autosend_min_sec", 1)))
         self.transport = make_server_transport(
@@ -92,10 +102,19 @@ class BsConsoleApp:
         ch, side = found
         self.db.touch_seen(ch.id, side)
         svc, _ = parse(data)
-        is_test = svc is not None and svc.frame_type == 1
+        is_bc = svc is not None
+        is_test = is_bc and svc.frame_type == TYPE_LINE_TEST
+        if side == "nsu":
+            direction = "nsu_in"
+        elif is_bc:
+            direction = "service_in"
+        else:
+            direction = "conc_in"
+
+        run = self._test_by_channel.get(ch.id)
         msg_id = self.db.insert_message(
             channel_id=ch.id,
-            direction="nsu_in" if side == "nsu" else "service_in",
+            direction=direction,
             dev_eui=dev_eui.upper(),
             payload_hex=data.hex(),
             payload_len=len(data),
@@ -109,23 +128,78 @@ class BsConsoleApp:
         if meta.gateway:
             self.gateway_id = meta.gateway
             self.gateway_online = True
-        self._log(f"Канал {ch.id}: приём {len(data)} Б с {side} DevEUI {dev_eui[:8]}… (id={msg_id})")
+        dir_ru = DIR_LABELS.get(direction, direction)
+        self._log(f"Канал {ch.id}: {dir_ru}, {len(data)} Б с {side} DevEUI {dev_eui[:8]}… (id={msg_id})")
 
         if is_test and svc:
-            run = self._pending_tests.get(svc.token) or self._test_by_channel.get(ch.id)
-            if run and run.channel_id == ch.id:
-                run.set_hop(HopId.UPLINK_LOOP, True, f"ответ {len(data)} Б")
-                run.finished_ms = int(time.time() * 1000)
-                self.db.save_line_test(run.summary())
-                self._pending_tests.pop(svc.token, None)
-                self._test_by_channel.pop(ch.id, None)
+            self._on_line_test_uplink(ch, side, svc, data, run)
             return
 
         if side == "nsu" and ch.enabled:
-            run = self._test_by_channel.get(ch.id)
-            if run:
+            if run and run.mode in (LineTestMode.FORWARD, LineTestMode.BOTH):
                 run.set_hop(HopId.DB_STORE, True, f"msg_id={msg_id}")
             await self._forward_to_conc(ch, data, msg_id, run)
+
+        if side == "conc" and ch.enabled and not is_bc:
+            if run and run.mode in (LineTestMode.REVERSE, LineTestMode.BOTH):
+                run.set_hop(HopId.CONC_IN, True, f"msg_id={msg_id}")
+            await self._forward_to_nsu(ch, data, msg_id, run)
+
+    def _on_line_test_uplink(self, ch: ChannelPair, side: str, svc, data: bytes,
+                             run: Optional[LineTestRun]) -> None:
+        if not run or run.channel_id != ch.id:
+            return
+        if svc.token != run.token:
+            return
+        if side == "nsu" and run.mode in (LineTestMode.FORWARD, LineTestMode.BOTH):
+            if run._pending_leg in (None, "forward"):
+                run.set_hop(HopId.UPLINK_LOOP, True, f"ответ {len(data)} Б")
+                self._finish_line_test_leg(run, ch)
+        elif side == "conc" and run.mode in (LineTestMode.REVERSE, LineTestMode.BOTH):
+            if run.mode == LineTestMode.BOTH and run._pending_leg == "forward":
+                return
+            run.set_hop(HopId.UPLINK_LOOP_REV, True, f"ответ {len(data)} Б")
+            self._finish_line_test_leg(run, ch)
+
+    def _finish_line_test_leg(self, run: LineTestRun, ch: ChannelPair) -> None:
+        if run.mode == LineTestMode.BOTH and run._pending_leg == "forward":
+            old_token = run.token
+            run._pending_leg = "reverse"
+            run.token = new_test_token()
+            self._pending_tests.pop(old_token, None)
+            self._pending_tests[run.token] = run
+            asyncio.ensure_future(self._start_reverse_leg(run, ch))
+            return
+        run.finished_ms = int(time.time() * 1000)
+        self.db.save_line_test(run.summary())
+        self._pending_tests.pop(run.token, None)
+        self._test_by_channel.pop(ch.id, None)
+
+    async def _start_reverse_leg(self, run: LineTestRun, ch: ChannelPair) -> None:
+        frame = make_line_test(ch.id, 0, run.token)
+        wrapped = sh2_wrap_downlink(frame)
+        ok = await self.transport.send(ch.nsu_dev_eui, wrapped)
+        run.set_hop(HopId.DOWNLINK_NSU, ok, self.transport.last_error if not ok else f"{len(frame)} Б")
+        self.db.insert_message(
+            channel_id=ch.id,
+            direction="nsu_out",
+            dev_eui=ch.nsu_dev_eui,
+            payload_hex=wrapped.hex(),
+            payload_len=len(wrapped),
+            is_test=1,
+            rssi=None,
+            snr=None,
+            gateway_id=self.gateway_id,
+            fcnt=None,
+            related_id=None,
+        )
+        if not ok:
+            run.finished_ms = int(time.time() * 1000)
+            self.db.save_line_test(run.summary())
+            self._pending_tests.pop(run.token, None)
+            self._test_by_channel.pop(ch.id, None)
+        else:
+            asyncio.ensure_future(self._line_test_timeout(run.token, ch.id))
 
     async def _forward_to_conc(self, ch: ChannelPair, data: bytes, related_id: int,
                                run: Optional[LineTestRun]) -> None:
@@ -145,16 +219,37 @@ class BsConsoleApp:
             related_id=related_id,
         )
         detail = "успех" if ok else (self.transport.last_error or "ошибка")
-        if run:
+        if run and run.mode in (LineTestMode.FORWARD, LineTestMode.BOTH):
             run.set_hop(HopId.FORWARD, ok, detail)
-            if not run.finished_ms:
-                run.finished_ms = int(time.time() * 1000)
-            self.db.save_line_test(run.summary())
-            self._test_by_channel.pop(ch.id, None)
         self._log(f"Канал {ch.id}: пересылка на концентратор — {detail}", "info" if ok else "warn")
+
+    async def _forward_to_nsu(self, ch: ChannelPair, data: bytes, related_id: int,
+                              run: Optional[LineTestRun]) -> None:
+        wrapped = sh2_wrap_downlink(data)
+        ok = await self.transport.send(ch.nsu_dev_eui, wrapped)
+        self.db.insert_message(
+            channel_id=ch.id,
+            direction="nsu_out",
+            dev_eui=ch.nsu_dev_eui,
+            payload_hex=wrapped.hex(),
+            payload_len=len(wrapped),
+            is_test=0,
+            rssi=None,
+            snr=None,
+            gateway_id=self.gateway_id,
+            fcnt=None,
+            related_id=related_id,
+        )
+        detail = "успех" if ok else (self.transport.last_error or "ошибка")
+        if run and run.mode in (LineTestMode.REVERSE, LineTestMode.BOTH):
+            run.set_hop(HopId.FORWARD_NSU, ok, detail)
+        self._log(f"Канал {ch.id}: пересылка на НСУ — {detail}", "info" if ok else "warn")
 
     # ------------------------------------------------------------------ API
     def snapshot(self) -> dict:
+        msgs = self.db.recent_messages(limit=80)
+        for m in msgs:
+            m["direction_label"] = DIR_LABELS.get(m.get("direction", ""), m.get("direction"))
         return {
             "title": self.title,
             "server_ok": self.server_ok,
@@ -162,9 +257,10 @@ class BsConsoleApp:
             "gateway_online": self.gateway_online,
             "gateway_id": self.gateway_id,
             "channels": [c.to_dict() for c in self.db.list_channels()],
-            "messages": self.db.recent_messages(limit=80),
+            "messages": msgs,
             "line_tests": self.db.recent_line_tests(limit=15),
             "logs": self._logs[-100:],
+            "direction_labels": DIR_LABELS,
         }
 
     def update_channel(self, data: dict) -> ChannelPair:
@@ -172,11 +268,14 @@ class BsConsoleApp:
         self._reload_autosend()
         return ch
 
-    async def run_line_test(self, channel_id: int) -> dict:
+    async def run_line_test(self, channel_id: int, mode: Optional[str] = None) -> dict:
+        test_mode = parse_line_test_mode(mode)
         ch = self.db.get_channel(channel_id)
         if not ch or not ch.enabled:
             raise ValueError("канал не найден или выключен")
-        run = new_run(channel_id)
+        run = new_run(channel_id, test_mode)
+        if test_mode == LineTestMode.BOTH:
+            run._pending_leg = "forward"
         self._test_by_channel[channel_id] = run
         self._pending_tests[run.token] = run
 
@@ -187,30 +286,56 @@ class BsConsoleApp:
         run.set_hop(HopId.NSU_SH2, nsu_recent, ch.last_nsu_seen or "нет приёма")
         run.set_hop(HopId.CONC_SH2, conc_recent, ch.last_conc_seen or "нет приёма")
 
-        frame = make_line_test(channel_id, 0, run.token)
-        wrapped = sh2_wrap_downlink(frame)
-        ok = await self.transport.send(ch.conc_dev_eui, wrapped)
-        run.set_hop(HopId.DOWNLINK, ok, self.transport.last_error if not ok else f"{len(frame)} Б")
-        self.db.insert_message(
-            channel_id=channel_id,
-            direction="service_out",
-            dev_eui=ch.conc_dev_eui,
-            payload_hex=wrapped.hex(),
-            payload_len=len(wrapped),
-            is_test=1,
-            rssi=None,
-            snr=None,
-            gateway_id=self.gateway_id,
-            fcnt=None,
-            related_id=None,
-        )
-        if not ok:
-            run.finished_ms = int(time.time() * 1000)
-            self.db.save_line_test(run.summary())
-            self._test_by_channel.pop(channel_id, None)
-            self._pending_tests.pop(run.token, None)
-        else:
-            asyncio.ensure_future(self._line_test_timeout(run.token, channel_id))
+        if test_mode in (LineTestMode.FORWARD, LineTestMode.BOTH):
+            frame = make_line_test(channel_id, 0, run.token)
+            wrapped = sh2_wrap_downlink(frame)
+            ok = await self.transport.send(ch.conc_dev_eui, wrapped)
+            run.set_hop(HopId.DOWNLINK, ok, self.transport.last_error if not ok else f"{len(frame)} Б")
+            self.db.insert_message(
+                channel_id=channel_id,
+                direction="service_out",
+                dev_eui=ch.conc_dev_eui,
+                payload_hex=wrapped.hex(),
+                payload_len=len(wrapped),
+                is_test=1,
+                rssi=None,
+                snr=None,
+                gateway_id=self.gateway_id,
+                fcnt=None,
+                related_id=None,
+            )
+            if not ok:
+                run.finished_ms = int(time.time() * 1000)
+                self.db.save_line_test(run.summary())
+                self._test_by_channel.pop(channel_id, None)
+                self._pending_tests.pop(run.token, None)
+            else:
+                asyncio.ensure_future(self._line_test_timeout(run.token, channel_id))
+        elif test_mode == LineTestMode.REVERSE:
+            frame = make_line_test(channel_id, 0, run.token)
+            wrapped = sh2_wrap_downlink(frame)
+            ok = await self.transport.send(ch.nsu_dev_eui, wrapped)
+            run.set_hop(HopId.DOWNLINK_NSU, ok, self.transport.last_error if not ok else f"{len(frame)} Б")
+            self.db.insert_message(
+                channel_id=channel_id,
+                direction="nsu_out",
+                dev_eui=ch.nsu_dev_eui,
+                payload_hex=wrapped.hex(),
+                payload_len=len(wrapped),
+                is_test=1,
+                rssi=None,
+                snr=None,
+                gateway_id=self.gateway_id,
+                fcnt=None,
+                related_id=None,
+            )
+            if not ok:
+                run.finished_ms = int(time.time() * 1000)
+                self.db.save_line_test(run.summary())
+                self._test_by_channel.pop(channel_id, None)
+                self._pending_tests.pop(run.token, None)
+            else:
+                asyncio.ensure_future(self._line_test_timeout(run.token, channel_id))
         return run.summary()
 
     async def _line_test_timeout(self, token: str, channel_id: int) -> None:
@@ -218,8 +343,30 @@ class BsConsoleApp:
         run = self._pending_tests.get(token)
         if not run:
             return
-        if HopId.UPLINK_LOOP not in run.hops:
-            run.set_hop(HopId.UPLINK_LOOP, False, "таймаут ответа по цепочке (нужен эхо-контур RS-232 на НСУ)")
+        if run.mode in (LineTestMode.FORWARD, LineTestMode.BOTH):
+            if run._pending_leg in (None, "forward") and HopId.UPLINK_LOOP not in run.hops:
+                run.set_hop(
+                    HopId.UPLINK_LOOP,
+                    False,
+                    "таймаут: нужен эхо-контур RS-232 на НСУ (прямой круг)",
+                )
+                if run.mode == LineTestMode.FORWARD:
+                    run.finished_ms = int(time.time() * 1000)
+                    self.db.save_line_test(run.summary())
+                    self._pending_tests.pop(token, None)
+                    self._test_by_channel.pop(channel_id, None)
+                    return
+                ch = self.db.get_channel(channel_id)
+                if ch:
+                    self._finish_line_test_leg(run, ch)
+                    return
+        if run.mode in (LineTestMode.REVERSE, LineTestMode.BOTH):
+            if HopId.UPLINK_LOOP_REV not in run.hops:
+                run.set_hop(
+                    HopId.UPLINK_LOOP_REV,
+                    False,
+                    "таймаут: нужен эхо-контур RS-232 на концентраторе (обратный круг)",
+                )
         run.finished_ms = int(time.time() * 1000)
         self.db.save_line_test(run.summary())
         self._pending_tests.pop(token, None)
@@ -229,14 +376,23 @@ class BsConsoleApp:
         ch = self.db.get_channel(channel_id)
         if not ch or not ch.enabled:
             return False
+        target = ch.autosend_target or "conc"
+        if target == "both":
+            leg = self._autosend_leg.get(channel_id, "conc")
+            send_conc = leg == "conc"
+            self._autosend_leg[channel_id] = "nsu" if send_conc else "conc"
+        else:
+            send_conc = target == "conc"
         self._service_seq[channel_id] = (self._service_seq[channel_id] + 1) % 0xFFFFFFFF
         frame = make_service(channel_id, self._service_seq[channel_id])
         wrapped = sh2_wrap_downlink(frame)
-        ok = await self.transport.send(ch.conc_dev_eui, wrapped)
+        dev = ch.conc_dev_eui if send_conc else ch.nsu_dev_eui
+        ok = await self.transport.send(dev, wrapped)
+        direction = "service_out" if send_conc else "nsu_out"
         self.db.insert_message(
             channel_id=channel_id,
-            direction="service_out",
-            dev_eui=ch.conc_dev_eui,
+            direction=direction,
+            dev_eui=dev,
             payload_hex=wrapped.hex(),
             payload_len=len(wrapped),
             is_test=1,
@@ -246,7 +402,8 @@ class BsConsoleApp:
             fcnt=None,
             related_id=None,
         )
-        self._log(f"Автоотправка канал {channel_id}: {'OK' if ok else 'FAIL'}", "debug")
+        dest = "конц." if send_conc else "НСУ"
+        self._log(f"Автоотправка канал {channel_id} → {dest}: {'OK' if ok else 'FAIL'}", "debug")
         return ok
 
     @staticmethod

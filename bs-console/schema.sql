@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS channel_pairs (
   conc_dev_eui    CHAR(16) NOT NULL COMMENT 'SH-2 со стороны концентратора (downlink пересылки)',
   enabled         TINYINT(1) NOT NULL DEFAULT 1,
   autosend_sec    INT UNSIGNED NULL COMMENT 'интервал автоотправки, с; NULL = выкл',
+  autosend_target ENUM('conc','nsu','both') NOT NULL DEFAULT 'conc' COMMENT 'цель автоотправки',
   last_nsu_seen   DATETIME(3) NULL,
   last_conc_seen  DATETIME(3) NULL,
   status          ENUM('unknown','online','degraded','offline') NOT NULL DEFAULT 'unknown',
@@ -30,7 +31,7 @@ CREATE TABLE IF NOT EXISTS channel_pairs (
 CREATE TABLE IF NOT EXISTS messages (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   channel_id      TINYINT UNSIGNED NOT NULL,
-  direction       ENUM('nsu_in','conc_out','service_in','service_out') NOT NULL,
+  direction       ENUM('nsu_in','conc_out','conc_in','nsu_out','service_in','service_out') NOT NULL,
   dev_eui         CHAR(16) NOT NULL,
   payload_hex     MEDIUMTEXT NOT NULL,
   payload_len     INT UNSIGNED NOT NULL,

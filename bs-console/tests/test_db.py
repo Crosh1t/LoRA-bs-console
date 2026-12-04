@@ -25,6 +25,24 @@ class TestDatabase(unittest.TestCase):
         self.assertEqual(mid, 1)
         self.assertEqual(len(self.db.recent_messages(1)), 1)
 
+    def test_bidirectional_directions_and_autosend_target(self):
+        self.db.upsert_channel({
+            "id": 2,
+            "name": "B",
+            "nsu_dev_eui": "CC",
+            "conc_dev_eui": "DD",
+            "enabled": True,
+            "autosend_target": "both",
+        })
+        ch = self.db.get_channel(2)
+        self.assertEqual(ch.autosend_target, "both")
+        for direction in ("conc_in", "nsu_out"):
+            self.db.insert_message(
+                channel_id=2, direction=direction, dev_eui="DD", payload_hex="aa",
+                payload_len=1, is_test=0, rssi=None, snr=None, gateway_id=None, fcnt=None, related_id=None,
+            )
+        self.assertEqual(len(self.db.recent_messages(2)), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

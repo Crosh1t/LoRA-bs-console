@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS channel_pairs (
   conc_dev_eui TEXT NOT NULL,
   enabled INTEGER NOT NULL DEFAULT 1,
   autosend_sec INTEGER,
+  autosend_target TEXT NOT NULL DEFAULT 'conc',
   last_nsu_seen TEXT,
   last_conc_seen TEXT,
   status TEXT NOT NULL DEFAULT 'unknown',
@@ -69,6 +70,7 @@ class ChannelPair:
     psch_code: Optional[str] = None
     station_code: Optional[str] = None
     autosend_sec: Optional[int] = None
+    autosend_target: str = "conc"
     last_nsu_seen: Optional[str] = None
     last_conc_seen: Optional[str] = None
     status: str = "unknown"
@@ -84,6 +86,7 @@ class ChannelPair:
             "conc_dev_eui": self.conc_dev_eui,
             "enabled": self.enabled,
             "autosend_sec": self.autosend_sec,
+            "autosend_target": self.autosend_target,
             "last_nsu_seen": self.last_nsu_seen,
             "last_conc_seen": self.last_conc_seen,
             "status": self.status,
@@ -101,6 +104,7 @@ class Database:
             self._conn = sqlite3.connect(path, check_same_thread=False)
             self._conn.row_factory = sqlite3.Row
             self._conn.executescript(_SCHEMA_SQLITE)
+            self._ensure_sqlite_columns()
             self._seed_sqlite()
         else:
             import pymysql
@@ -115,6 +119,16 @@ class Database:
                 autocommit=True,
                 cursorclass=pymysql.cursors.DictCursor,
             )
+
+    def _ensure_sqlite_columns(self) -> None:
+        cur = self._conn.cursor()
+        cur.execute("PRAGMA table_info(channel_pairs)")
+        cols = {row[1] for row in cur.fetchall()}
+        if "autosend_target" not in cols:
+            cur.execute(
+                "ALTER TABLE channel_pairs ADD COLUMN autosend_target TEXT NOT NULL DEFAULT 'conc'"
+            )
+            self._conn.commit()
 
     def _seed_sqlite(self) -> None:
         cur = self._conn.cursor()
@@ -168,9 +182,15 @@ class Database:
         side = "nsu" if eui == ch.nsu_dev_eui.upper() else "conc"
         return ch, side
 
+    @staticmethod
+    def _norm_autosend_target(val: Optional[str]) -> str:
+        v = (val or "conc").lower()
+        return v if v in ("conc", "nsu", "both") else "conc"
+
     def upsert_channel(self, data: dict) -> ChannelPair:
         cid = int(data["id"])
         ph = "%s" if self.driver == "mysql" else "?"
+        target = self._norm_autosend_target(data.get("autosend_target"))
         fields = (
             data.get("name", f"Пара {cid}"),
             data.get("psch_code"),
@@ -179,18 +199,21 @@ class Database:
             data["conc_dev_eui"].upper().replace("-", ""),
             1 if data.get("enabled", True) else 0,
             data.get("autosend_sec"),
+            target,
             data.get("notes"),
             cid,
         )
         sql = f"""UPDATE channel_pairs SET name={ph}, psch_code={ph}, station_code={ph},
-            nsu_dev_eui={ph}, conc_dev_eui={ph}, enabled={ph}, autosend_sec={ph}, notes={ph}
+            nsu_dev_eui={ph}, conc_dev_eui={ph}, enabled={ph}, autosend_sec={ph},
+            autosend_target={ph}, notes={ph}
             WHERE id={ph}"""
         with self.cursor() as cur:
             cur.execute(sql, fields)
             if getattr(cur, "rowcount", 0) == 0:
                 cur.execute(
-                    f"INSERT INTO channel_pairs (id,name,psch_code,station_code,nsu_dev_eui,conc_dev_eui,enabled,autosend_sec,notes) "
-                    f"VALUES ({','.join([ph]*9)})",
+                    f"INSERT INTO channel_pairs (id,name,psch_code,station_code,nsu_dev_eui,conc_dev_eui,"
+                    f"enabled,autosend_sec,autosend_target,notes) "
+                    f"VALUES ({','.join([ph]*10)})",
                     (cid, *fields[:-1]),
                 )
             if self.driver == "sqlite":
@@ -284,6 +307,7 @@ class Database:
             psch_code=row.get("psch_code"),
             station_code=row.get("station_code"),
             autosend_sec=row.get("autosend_sec"),
+            autosend_target=Database._norm_autosend_target(row.get("autosend_target")),
             last_nsu_seen=str(row["last_nsu_seen"]) if row.get("last_nsu_seen") else None,
             last_conc_seen=str(row["last_conc_seen"]) if row.get("last_conc_seen") else None,
             status=row.get("status") or "unknown",

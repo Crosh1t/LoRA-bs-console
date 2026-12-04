@@ -48,8 +48,17 @@ def build_app(core: BsConsoleApp) -> web.Application:
 
     async def api_line_test(request: web.Request) -> web.Response:
         cid = int(request.match_info["id"])
+        mode = None
+        if request.method == "POST" and request.can_read_body:
+            try:
+                body = await request.json()
+                mode = body.get("mode")
+            except (ValueError, json.JSONDecodeError):
+                pass
+        if mode is None:
+            mode = request.query.get("mode")
         try:
-            summary = await core.run_line_test(cid)
+            summary = await core.run_line_test(cid, mode)
         except ValueError as exc:
             return web.json_response({"error": str(exc)}, status=400)
         broadcast({"event": "line_test", "result": summary})
@@ -84,7 +93,7 @@ def build_app(core: BsConsoleApp) -> web.Application:
                     continue
                 if req.get("action") == "line_test":
                     cid = int(req.get("channel_id", 0))
-                    summary = await core.run_line_test(cid)
+                    summary = await core.run_line_test(cid, req.get("mode"))
                     await ws.send_str(json.dumps({"event": "line_test", "result": summary}, ensure_ascii=False))
                 elif req.get("action") == "refresh":
                     snap = core.snapshot()

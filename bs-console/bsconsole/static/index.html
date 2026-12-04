@@ -36,10 +36,10 @@
   </header>
   <main>
     <section style="grid-column:1/-1">
-      <h2>Пары каналов (НСУ ↔ концентратор)</h2>
+      <h2>Пары каналов (НСУ ↔ концентратор, двунаправленно)</h2>
       <table id="channels">
         <thead><tr>
-          <th>№</th><th>Имя</th><th>ПСЧ</th><th>DevEUI НСУ</th><th>DevEUI конц.</th><th>Вкл.</th><th>Авто, с</th><th>Действия</th>
+          <th>№</th><th>Имя</th><th>ПСЧ</th><th>DevEUI НСУ</th><th>DevEUI конц.</th><th>Вкл.</th><th>Авто, с</th><th>Авто →</th><th>Тест линии</th><th></th>
         </tr></thead>
         <tbody></tbody>
       </table>
@@ -59,10 +59,15 @@
   </main>
   <script>
     const $ = (s) => document.querySelector(s);
+  const DIR = {
+      nsu_in: 'приём НСУ', conc_out: '→ конц.', conc_in: 'приём конц.', nsu_out: '→ НСУ',
+      service_in: 'служеб. вх.', service_out: 'служеб. исх.'
+    };
     let state = {};
 
     function render(s) {
       state = s;
+      if (s.direction_labels) Object.assign(DIR, s.direction_labels);
       $('#title').textContent = s.title || 'BS Console';
       const srv = $('#srv');
       srv.textContent = s.server_status || '…';
@@ -75,22 +80,34 @@
       tb.innerHTML = '';
       (s.channels || []).forEach(ch => {
         const tr = document.createElement('tr');
+        const at = ch.autosend_target || 'conc';
         tr.innerHTML = `<td>${ch.id}</td><td><input data-k="name" data-id="${ch.id}" value="${ch.name||''}"/></td>
           <td><input data-k="psch_code" data-id="${ch.id}" value="${ch.psch_code||''}" style="width:4em"/></td>
           <td><input data-k="nsu_dev_eui" data-id="${ch.id}" value="${ch.nsu_dev_eui||''}"/></td>
           <td><input data-k="conc_dev_eui" data-id="${ch.id}" value="${ch.conc_dev_eui||''}"/></td>
           <td><input type="checkbox" data-k="enabled" data-id="${ch.id}" ${ch.enabled?'checked':''}/></td>
           <td><input type="number" min="1" data-k="autosend_sec" data-id="${ch.id}" value="${ch.autosend_sec||''}" style="width:5em"/></td>
+          <td><select data-k="autosend_target" data-id="${ch.id}">
+            <option value="conc" ${at==='conc'?'selected':''}>конц.</option>
+            <option value="nsu" ${at==='nsu'?'selected':''}>НСУ</option>
+            <option value="both" ${at==='both'?'selected':''}>оба</option>
+          </select></td>
+          <td><select class="test-mode" data-id="${ch.id}">
+            <option value="forward">прямой</option>
+            <option value="reverse">обратный</option>
+            <option value="both">оба</option>
+          </select></td>
           <td>
             <button data-save="${ch.id}">Сохранить</button>
-            <button data-test="${ch.id}">Тест линии</button>
+            <button data-test="${ch.id}">Запуск</button>
           </td>`;
         tb.appendChild(tr);
       });
 
-      $('#msgs').innerHTML = (s.messages||[]).slice(0,40).map(m =>
-        `${m.created_at||''} [${m.channel_id}] ${m.direction} ${m.payload_len}Б ${m.is_test?'(тест)':''}`
-      ).join('<br>') || '—';
+      $('#msgs').innerHTML = (s.messages||[]).slice(0,40).map(m => {
+        const d = m.direction_label || DIR[m.direction] || m.direction;
+        return `${m.created_at||''} [${m.channel_id}] ${d} ${m.payload_len}Б ${m.is_test?'(тест)':''}`;
+      }).join('<br>') || '—';
 
       $('#tests').innerHTML = (s.line_tests||[]).map(t =>
         `#${t.id} к${t.channel_id} ${t.ok?'OK':'FAIL'} ${t.started_at}`
@@ -105,6 +122,7 @@
       const fields = {};
       document.querySelectorAll(`[data-id="${id}"]`).forEach(el => {
         const k = el.dataset.k;
+        if (!k) return;
         if (k === 'enabled') fields[k] = el.checked;
         else if (k === 'autosend_sec') fields[k] = el.value ? parseInt(el.value,10) : null;
         else fields[k] = el.value;
@@ -113,15 +131,24 @@
       await fetch('/api/channels', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(fields)});
     }
 
+    async function runLineTest(id) {
+      const modeEl = document.querySelector(`select.test-mode[data-id="${id}"]`);
+      const mode = modeEl ? modeEl.value : 'forward';
+      const r = await fetch(`/api/channels/${id}/line-test`, {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({mode})
+      });
+      const j = await r.json();
+      alert('Тест линии (' + (j.mode||mode) + '): ' + (j.ok ? 'успех (частичный/полный)' : 'есть ошибки') +
+        '\nПолный круг требует эхо на RS-232 на нужной стороне.\n' +
+        (j.hops||[]).map(h => (h.ok?'✓':'✗')+' '+h.label).join('\n'));
+    }
+
     document.body.addEventListener('click', async (e) => {
       const t = e.target;
       if (t.dataset.save) await saveChannel(t.dataset.save);
-      if (t.dataset.test) {
-        const r = await fetch(`/api/channels/${t.dataset.test}/line-test`, {method:'POST'});
-        const j = await r.json();
-        alert('Тест линии: ' + (j.ok ? 'успех (частичный/полный)' : 'есть ошибки') + '\n' +
-          (j.hops||[]).map(h => (h.ok?'✓':'✗')+' '+h.label).join('\n'));
-      }
+      if (t.dataset.test) await runLineTest(t.dataset.test);
     });
 
     async function refresh() {
