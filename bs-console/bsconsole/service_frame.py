@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Optional, Tuple
 
 MAGIC = b"\xbc\x01"
+DEFAULT_CHANNEL_ID = 1
 TYPE_LINE_TEST = 0x01
 TYPE_SERVICE = 0x02
 
@@ -52,8 +53,8 @@ def parse(data: bytes) -> Tuple[Optional[ServiceFrame], str]:
     if data[:2] != MAGIC:
         return None, "не служебный кадр BSConsole"
     ft, ch, seq = struct.unpack_from("<BBI", data, 2)
-    if ch < 1 or ch > 4:
-        return None, f"недопустимый номер канала {ch}"
+    if ch != DEFAULT_CHANNEL_ID:
+        return None, f"недопустимый номер канала {ch} (ожидается {DEFAULT_CHANNEL_ID})"
     return ServiceFrame(ft, ch, seq, data[8:]), "ok"
 
 

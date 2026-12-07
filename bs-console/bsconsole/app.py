@@ -36,7 +36,7 @@ class BsConsoleApp:
         self.gateway_id: Optional[str] = None
         self._pending_tests: Dict[str, LineTestRun] = {}
         self._test_by_channel: Dict[int, LineTestRun] = {}
-        self._service_seq: Dict[int, int] = {i: 0 for i in range(1, 5)}
+        self._service_seq: int = 0
         self._autosend_leg: Dict[int, str] = {}
         self._logs: List[dict] = []
         self.autosend = AutoSendScheduler(self._autosend_one, min_interval=float(cfg.get("autosend_min_sec", 1)))
@@ -402,8 +402,8 @@ class BsConsoleApp:
             self._autosend_leg[channel_id] = "nsu" if send_conc else "conc"
         else:
             send_conc = target == "conc"
-        self._service_seq[channel_id] = (self._service_seq[channel_id] + 1) % 0xFFFFFFFF
-        frame = make_service(channel_id, self._service_seq[channel_id])
+        self._service_seq = (self._service_seq + 1) % 0xFFFFFFFF
+        frame = make_service(channel_id, self._service_seq)
         wrapped = sh2_wrap_downlink(frame)
         dev = ch.conc_dev_eui if send_conc else ch.nsu_dev_eui
         ok = await self.transport.send(dev, wrapped)

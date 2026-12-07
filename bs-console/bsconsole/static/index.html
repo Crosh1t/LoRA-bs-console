@@ -52,10 +52,10 @@
 
   <main id="panel-console" class="panel-active">
     <section style="grid-column:1/-1">
-      <h2>Пары каналов (НСУ ↔ концентратор, двунаправленно)</h2>
+      <h2>Пара SH-2 (НСУ ↔ концентратор, двунаправленно)</h2>
       <table id="channels">
         <thead><tr>
-          <th>№</th><th>Имя</th><th>ПСЧ</th><th>DevEUI НСУ</th><th>DevEUI конц.</th><th>Вкл.</th><th>Авто, с</th><th>Авто →</th><th>Тест линии</th><th></th>
+          <th>Имя</th><th>ПСЧ</th><th>DevEUI НСУ</th><th>DevEUI конц.</th><th>Вкл.</th><th>Авто, с</th><th>Авто →</th><th>Тест линии</th><th></th>
         </tr></thead>
         <tbody></tbody>
       </table>
@@ -209,10 +209,12 @@
 
       const tb = $('#channels tbody');
       tb.innerHTML = '';
-      (s.channels || []).forEach(ch => {
+      const channels = (s.channels || []).filter(ch => ch.id === 1);
+      if (!channels.length && (s.channels || []).length) channels.push(s.channels[0]);
+      channels.forEach(ch => {
         const tr = document.createElement('tr');
         const at = ch.autosend_target || 'conc';
-        tr.innerHTML = `<td>${ch.id}</td><td><input data-k="name" data-id="${ch.id}" value="${ch.name||''}"/></td>
+        tr.innerHTML = `<td><input data-k="name" data-id="${ch.id}" value="${ch.name||''}"/></td>
           <td><input data-k="psch_code" data-id="${ch.id}" value="${ch.psch_code||''}" style="width:4em"/></td>
           <td><input data-k="nsu_dev_eui" data-id="${ch.id}" value="${ch.nsu_dev_eui||''}"/></td>
           <td><input data-k="conc_dev_eui" data-id="${ch.id}" value="${ch.conc_dev_eui||''}"/></td>
@@ -237,11 +239,11 @@
 
       $('#msgs').innerHTML = (s.messages||[]).slice(0,40).map(m => {
         const d = m.direction_label || DIR[m.direction] || m.direction;
-        return `${m.created_at||''} [${m.channel_id}] ${d} ${m.payload_len}Б ${m.is_test?'(тест)':''}`;
+        return `${m.created_at||''} ${d} ${m.payload_len}Б ${m.is_test?'(тест)':''}`;
       }).join('<br>') || '—';
 
       $('#tests').innerHTML = (s.line_tests||[]).map(t =>
-        `#${t.id} к${t.channel_id} ${t.ok?'OK':'FAIL'} ${t.started_at}`
+        `#${t.id} ${t.ok?'OK':'FAIL'} ${t.started_at}`
       ).join('<br>') || '—';
 
       $('#log').innerHTML = (s.logs||[]).slice().reverse().map(l =>

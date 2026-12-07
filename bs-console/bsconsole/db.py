@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS line_test_hops (
 );
 """
 
+DEFAULT_CHANNEL_ID = 1
+
 _MYSQL_LATIN1_MSG = (
     "Пароль MySQL содержит символы вне Latin-1 (например кириллицу в шаблоне «ЗАМЕНИТЕ»). "
     "Используйте пароль только из ASCII/Latin-1, выберите SQLite в настройках или удалите "
@@ -152,8 +154,10 @@ class Database:
             self._conn.executescript(_SCHEMA_SQLITE)
             self._ensure_sqlite_columns()
             self._seed_sqlite()
+            self._purge_extra_channels()
         else:
             self._conn = _connect_mysql(cfg)
+            self._purge_extra_channels()
 
     def _ensure_sqlite_columns(self) -> None:
         cur = self._conn.cursor()
@@ -167,17 +171,29 @@ class Database:
 
     def _seed_sqlite(self) -> None:
         cur = self._conn.cursor()
-        for row in (
-            (1, "Пара 1", "01", "0000000000000001", "0000000000000011", 0),
-            (2, "Пара 2", "02", "0000000000000002", "0000000000000012", 0),
-            (3, "Пара 3", "03", "0000000000000003", "0000000000000013", 0),
-            (4, "Пара 4", "04", "0000000000000004", "0000000000000014", 0),
-        ):
-            cur.execute(
-                "INSERT OR IGNORE INTO channel_pairs (id,name,psch_code,nsu_dev_eui,conc_dev_eui,enabled) VALUES (?,?,?,?,?,?)",
-                row,
-            )
+        cur.execute(
+            "INSERT OR IGNORE INTO channel_pairs (id,name,psch_code,nsu_dev_eui,conc_dev_eui,enabled) "
+            "VALUES (?,?,?,?,?,?)",
+            (DEFAULT_CHANNEL_ID, "Пара SH-2", "01", "0000000000000001", "0000000000000011", 0),
+        )
         self._conn.commit()
+
+    def _purge_extra_channels(self) -> None:
+        """Оставить одну пару channel_pairs (id=1); см. migrations/002_single_channel.sql."""
+        ph = "%s" if self.driver == "mysql" else "?"
+        extra = (2, 3, 4)
+        with self.cursor() as cur:
+            for cid in extra:
+                cur.execute(
+                    f"DELETE FROM line_test_hops WHERE run_id IN "
+                    f"(SELECT id FROM line_test_runs WHERE channel_id={ph})",
+                    (cid,),
+                )
+                cur.execute(f"DELETE FROM line_test_runs WHERE channel_id={ph}", (cid,))
+                cur.execute(f"DELETE FROM messages WHERE channel_id={ph}", (cid,))
+                cur.execute(f"DELETE FROM channel_pairs WHERE id={ph}", (cid,))
+            if self.driver == "sqlite":
+                self._conn.commit()
 
     @contextmanager
     def cursor(self) -> Iterator[Any]:

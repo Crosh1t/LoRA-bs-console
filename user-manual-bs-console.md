@@ -1,6 +1,6 @@
 # Руководство: BS Console (консоль базовой станции / САИ ПС over LoRa)
 
-Для оператора, который настраивает **до четырех пар** SH-2 по схеме НСУ → LoRa → концентратор. Предполагается, что **IOT Vega Server** и **БС-2.2** уже развёрнуты ([`user-manual.md`](user-manual.md) §6–7А).
+Для оператора, который настраивает **одну пару** SH-2 по схеме НСУ → LoRa → концентратор (пилот). Предполагается, что **IOT Vega Server** и **БС-2.2** уже развёрнуты ([`user-manual.md`](user-manual.md) §6–7А).
 
 См. также: [`sai-ps-kngm-overview.md`](sai-ps-kngm-overview.md), [`bs-console/README.md`](bs-console/README.md).
 
@@ -44,11 +44,12 @@
    mysql -u root -p < docs/bs-console/schema.sql
    # обновление:
    mysql -u root -p < docs/bs-console/migrations/001_bidirectional.sql
+   mysql -u root -p < docs/bs-console/migrations/002_single_channel.sql
    ```
 
 3. Создайте пользователя БД и укажите его в `configs/console.json`.
 
-**Проверка:** таблица `channel_pairs` содержит 4 строки-заглушки.
+**Проверка:** таблица `channel_pairs` содержит одну строку-заглушку (`id=1`).
 
 ---
 
@@ -97,9 +98,9 @@ nano configs/console.json
 
 ---
 
-## 6. Настройка четырёх пар
+## 6. Настройка пары SH-2
 
-В веб-интерфейсе для каждой строки **1…4**:
+В веб-интерфейсе на вкладке **Консоль**:
 
 | Поле | Что ввести |
 |------|------------|

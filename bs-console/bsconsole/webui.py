@@ -11,6 +11,7 @@ from typing import Awaitable, Callable, Dict, Optional, Set
 from aiohttp import WSMsgType, web
 
 from .app import BsConsoleApp
+from .db import DEFAULT_CHANNEL_ID
 from .config_store import (
     merge_settings,
     needs_setup,
@@ -115,12 +116,19 @@ def build_app(ctx: WebContext) -> web.Application:
         if request.method == "GET":
             return web.json_response([c.to_dict() for c in ctx.core.db.list_channels()])
         body = await request.json()
+        if int(body.get("id", DEFAULT_CHANNEL_ID)) != DEFAULT_CHANNEL_ID:
+            return web.json_response(
+                {"error": f"допустим только канал {DEFAULT_CHANNEL_ID}"},
+                status=400,
+            )
         ch = ctx.core.update_channel(body)
         broadcast({"event": "snapshot", **ctx.snapshot_payload()})
         return web.json_response(ch.to_dict())
 
     async def api_line_test(request: web.Request) -> web.Response:
         cid = int(request.match_info["id"])
+        if cid != DEFAULT_CHANNEL_ID:
+            return web.json_response({"error": "канал не найден"}, status=404)
         mode = None
         if request.method == "POST" and request.can_read_body:
             try:
