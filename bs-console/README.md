@@ -33,6 +33,8 @@
 
 Из корня репозитория: **двойной клик `Start.bat`**. Или в этом каталоге: `install.bat`, затем `run.bat`.
 
+**Windows Server / копия с другого ПК:** не копируйте каталог `.venv` — в `pyvenv.cfg` указан старый Python. Установите [Python 3.9+](https://www.python.org/downloads/) на сервере, удалите `bs-console\.venv`, запустите `Start.bat` (venv создастся заново). Либо задайте переменную окружения **`BS_PYTHON`** (полный путь к `python.exe` или `py -3`) до запуска. Для фиксированного интерпретатора при создании venv можно положить в `configs\python.cmd` одну ASCII-строку с путём (файл не коммитится в git, только локально).
+
 Параметры Vega и БД — во вкладке **Настройки** (http://127.0.0.1:8090/). `configs/console.json` копируется из примера (**`memory`**, `server.url` = `127.0.0.1:8002`, блок **`channel`**).
 
 ### Ошибка `UnicodeEncodeError: latin-1` при запуске (Windows)
