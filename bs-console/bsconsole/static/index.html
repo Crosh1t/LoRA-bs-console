@@ -104,7 +104,8 @@
         <h2 style="grid-column:1/-1;margin-top:8px">База данных</h2>
         <label>Режим
           <select name="db_driver" id="db_driver">
-            <option value="sqlite">SQLite (по умолчанию, файл на диске)</option>
+            <option value="memory">In-memory (пилот, без файла — журнал только в сессии)</option>
+            <option value="sqlite">SQLite (файл на диске, история сообщений)</option>
             <option value="mysql">MySQL / MariaDB</option>
           </select>
         </label>
@@ -137,7 +138,7 @@
   <div id="wizard">
     <div class="card">
       <h2>Первый запуск</h2>
-      <p style="color:var(--muted)">Укажите адрес и учётную запись <strong>IOT Vega Server</strong>. База по умолчанию — SQLite, MySQL не обязателен.</p>
+      <p style="color:var(--muted)">Укажите адрес и учётную запись <strong>IOT Vega Server</strong>. По умолчанию БД in-memory (реле не требует MySQL).</p>
       <button type="button" id="wizard-go">Открыть настройки</button>
       <button type="button" class="secondary" id="wizard-later">Позже</button>
     </div>
@@ -163,9 +164,11 @@
     $('#tab-settings').onclick = () => { showPanel('settings'); fillSettingsForm(state.settings || settingsDraft); };
 
     function toggleDbFields() {
-      const mysql = $('#db_driver').value === 'mysql';
+      const drv = $('#db_driver').value;
+      const mysql = drv === 'mysql';
+      const sqliteFile = drv === 'sqlite';
       document.querySelectorAll('.mysql-field').forEach(el => el.style.display = mysql ? '' : 'none');
-      $('#lbl_sqlite').style.display = mysql ? 'none' : '';
+      $('#lbl_sqlite').style.display = sqliteFile ? '' : 'none';
     }
     $('#db_driver').onchange = toggleDbFields;
 
@@ -181,7 +184,7 @@
       f.server_password.value = srv.password || '';
       f.server_fport.value = srv.fport != null ? srv.fport : 2;
       const db = s.database || {};
-      f.db_driver.value = db.driver || 'sqlite';
+      f.db_driver.value = db.driver || 'memory';
       f.sqlite_path.value = db.sqlite_path || 'data/bs_console.db';
       f.mysql_host.value = db.host || '127.0.0.1';
       f.mysql_port.value = db.port || 3306;
@@ -282,9 +285,11 @@
           user: f.mysql_user.value,
           password: f.mysql_password.value,
           database: f.mysql_database.value
-        } : {
+        } : f.db_driver.value === 'sqlite' ? {
           driver: 'sqlite',
           sqlite_path: f.sqlite_path.value.trim() || 'data/bs_console.db'
+        } : {
+          driver: 'memory'
         }
       };
       const r = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

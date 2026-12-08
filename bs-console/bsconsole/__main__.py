@@ -8,7 +8,14 @@ import webbrowser
 from pathlib import Path
 
 from .app import BsConsoleApp
-from .config_store import apply_sqlite_fallback, load_config, needs_setup, resolve_sqlite_path, save_config
+from .config_store import (
+    apply_sqlite_fallback,
+    channel_block_from_config,
+    load_config,
+    needs_setup,
+    persist_config,
+    resolve_database_config,
+)
 from .db import Database
 from .webui import WebContext, run_web
 
@@ -34,7 +41,7 @@ def main() -> None:
     cfg = load_config(cfg_path)
     cfg, db_fixed = apply_sqlite_fallback(cfg, example_path)
     if db_fixed:
-        save_config(cfg_path, cfg)
+        persist_config(cfg, cfg_path)
     cfg_holder: dict = {"data": cfg}
 
     def get_cfg() -> dict:
@@ -48,12 +55,14 @@ def main() -> None:
     if db_fixed:
         logging.getLogger("bsconsole").warning(
             "В configs/console.json была MySQL с шаблонным/не-Latin-1 паролем — "
-            "переключено на SQLite (data/bs_console.db). "
-            "Для MySQL задайте пароль в ASCII/Latin-1 во вкладке «Настройки»."
+            "переключено на in-memory (driver: memory). "
+            "Для журнала укажите sqlite или MySQL во вкладке «Настройки»."
         )
-    db_cfg = resolve_sqlite_path(cfg.get("database", {}), config_dir)
-    cfg["database"] = db_cfg
+    db_cfg = resolve_database_config(cfg.get("database", {}), config_dir)
     db = Database(db_cfg)
+    ch_boot = channel_block_from_config(cfg)
+    if ch_boot:
+        db.upsert_channel(ch_boot)
     core = BsConsoleApp(cfg, db)
     web_cfg = cfg.get("web", {})
 
@@ -85,7 +94,10 @@ def main() -> None:
         url = f"http://{host}:{port}/"
         print(f"BS Console: {url}")
         if needs_setup(cfg):
-            print("Первый запуск: откройте «Настройки» и укажите Vega Server и при необходимости MySQL.")
+            print(
+                "Первый запуск: откройте «Настройки» и укажите Vega Server. "
+                "БД по умолчанию in-memory (журнал не сохраняется между перезапусками)."
+            )
         if not args.no_browser and host in ("127.0.0.1", "localhost"):
             webbrowser.open(url + ("?setup=1" if needs_setup(cfg) else ""))
         try:

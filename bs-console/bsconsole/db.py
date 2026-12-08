@@ -1,4 +1,4 @@
-"""Доступ к MySQL (прод) и SQLite (юнит-тесты)."""
+"""Доступ к in-memory/SQLite (пилот и тесты) и MySQL (журнал)."""
 from __future__ import annotations
 
 import json
@@ -145,7 +145,11 @@ class ChannelPair:
 class Database:
     def __init__(self, cfg: dict) -> None:
         self.cfg = cfg
-        self.driver = cfg.get("driver", "sqlite")
+        raw_driver = cfg.get("driver", "sqlite")
+        if raw_driver == "memory":
+            raw_driver = "sqlite"
+            cfg = {**cfg, "driver": "sqlite", "sqlite_path": ":memory:"}
+        self.driver = raw_driver
         self._lock = threading.Lock()
         if self.driver == "sqlite":
             path = cfg.get("sqlite_path", ":memory:")

@@ -7,6 +7,13 @@ class TestDatabase(unittest.TestCase):
     def setUp(self):
         self.db = Database({"driver": "sqlite", "sqlite_path": ":memory:"})
 
+    def test_memory_driver_alias(self):
+        db = Database({"driver": "memory"})
+        try:
+            self.assertEqual(len(db.list_channels()), 1)
+        finally:
+            db.close()
+
     def tearDown(self):
         self.db.close()
 

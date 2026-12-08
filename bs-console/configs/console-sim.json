@@ -9,8 +9,7 @@
     "fport": 2
   },
   "database": {
-    "driver": "sqlite",
-    "sqlite_path": ":memory:"
+    "driver": "memory"
   },
   "web": {
     "host": "127.0.0.1",

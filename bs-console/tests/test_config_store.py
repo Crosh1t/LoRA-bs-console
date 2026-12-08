@@ -3,16 +3,22 @@ import unittest
 from pathlib import Path
 
 from bsconsole.config_store import (
+    apply_channel_to_config,
     apply_sqlite_fallback,
+    channel_block_from_config,
+    channel_dict_to_config_block,
     is_placeholder,
     load_config,
     merge_settings,
     mysql_needs_sqlite_fallback,
     needs_setup,
+    persist_config,
+    resolve_database_config,
     resolve_sqlite_path,
     save_config,
     test_database,
 )
+from bsconsole.db import DEFAULT_CHANNEL_ID
 
 
 class TestConfigStore(unittest.TestCase):
@@ -69,7 +75,46 @@ class TestConfigStore(unittest.TestCase):
         self.assertTrue(mysql_needs_sqlite_fallback(cfg["database"]))
         out, fixed = apply_sqlite_fallback(cfg)
         self.assertTrue(fixed)
-        self.assertEqual(out["database"]["driver"], "sqlite")
+        self.assertEqual(out["database"]["driver"], "memory")
+
+    def test_memory_database_connection(self):
+        ok, msg = test_database({"driver": "memory"})
+        self.assertTrue(ok, msg)
+
+    def test_resolve_memory_to_runtime(self):
+        with tempfile.TemporaryDirectory() as td:
+            config_dir = Path(td) / "configs"
+            config_dir.mkdir()
+            out = resolve_database_config({"driver": "memory"}, config_dir)
+            self.assertEqual(out["sqlite_path"], ":memory:")
+
+    def test_channel_block_roundtrip(self):
+        cfg = {
+            "channel": {
+                "name": "T",
+                "nsu_dev_eui": "aa",
+                "conc_dev_eui": "bb",
+                "enabled": True,
+                "autosend_target": "both",
+            }
+        }
+        boot = channel_block_from_config(cfg)
+        self.assertEqual(boot["id"], DEFAULT_CHANNEL_ID)
+        self.assertEqual(boot["name"], "T")
+        block = channel_dict_to_config_block(boot)
+        self.assertEqual(block["autosend_target"], "both")
+        merged = apply_channel_to_config({"server": {}}, boot)
+        self.assertIn("channel", merged)
+
+    def test_persist_config_strips_memory_sqlite(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "console.json"
+            persist_config(
+                {"database": {"driver": "sqlite", "sqlite_path": ":memory:"}, "server": {"password": "x"}},
+                p,
+            )
+            loaded = load_config(p)
+            self.assertEqual(loaded["database"]["driver"], "memory")
 
     def test_resolve_sqlite_creates_parent(self):
         with tempfile.TemporaryDirectory() as td:

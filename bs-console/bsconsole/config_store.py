@@ -3,10 +3,22 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Optional, Tuple
+
+from .db import DEFAULT_CHANNEL_ID
 
 PLACEHOLDER_MARKS = ("ЗАМЕНИТЕ", "CHANGE_ME", "CHANGE", "XXXX")
 LEGACY_MYSQL_PLACEHOLDER = "ЗАМЕНИТЕ"
+
+CHANNEL_CONFIG_KEYS = (
+    "name",
+    "nsu_dev_eui",
+    "conc_dev_eui",
+    "enabled",
+    "autosend_sec",
+    "autosend_target",
+    "psch_code",
+)
 
 
 def is_placeholder(value: str | None) -> bool:
@@ -26,11 +38,22 @@ def save_config(path: Path, cfg: dict) -> None:
     path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def resolve_sqlite_path(db_cfg: dict, config_dir: Path) -> dict:
+def _database_driver(db_cfg: dict) -> str:
+    return (db_cfg or {}).get("driver", "memory")
+
+
+def resolve_database_config(db_cfg: dict, config_dir: Path) -> dict:
+    """Нормализация database для runtime: memory → SQLite :memory:; sqlite — абсолютный путь к файлу."""
     out = {**db_cfg}
-    if out.get("driver", "sqlite") != "sqlite":
+    driver = _database_driver(out)
+    if driver == "memory":
+        return {"driver": "sqlite", "sqlite_path": ":memory:", "_config_driver": "memory"}
+    if driver != "sqlite":
         return out
     raw = out.get("sqlite_path", "data/bs_console.db")
+    if raw == ":memory:":
+        out["sqlite_path"] = ":memory:"
+        return out
     sp = Path(raw)
     if not sp.is_absolute():
         sp = (config_dir.parent / raw).resolve()
@@ -39,12 +62,25 @@ def resolve_sqlite_path(db_cfg: dict, config_dir: Path) -> dict:
     return out
 
 
+def resolve_sqlite_path(db_cfg: dict, config_dir: Path) -> dict:
+    """Совместимость: то же, что resolve_database_config."""
+    return resolve_database_config(db_cfg, config_dir)
+
+
+def memory_default_database() -> Dict[str, Any]:
+    return {"driver": "memory"}
+
+
 def sqlite_default_database() -> Dict[str, Any]:
     return {"driver": "sqlite", "sqlite_path": "data/bs_console.db"}
 
 
+def pilot_default_database() -> Dict[str, Any]:
+    return memory_default_database()
+
+
 def mysql_needs_sqlite_fallback(db_cfg: dict) -> bool:
-    if db_cfg.get("driver", "sqlite") != "mysql":
+    if _database_driver(db_cfg) != "mysql":
         return False
     pwd = db_cfg.get("password") or ""
     if pwd == LEGACY_MYSQL_PLACEHOLDER:
@@ -61,22 +97,23 @@ def apply_sqlite_fallback(cfg: dict, example_path: Path | None = None) -> Tuple[
     db = cfg.get("database") or {}
     if not mysql_needs_sqlite_fallback(db):
         return cfg, False
-    example_db = sqlite_default_database()
+    example_db = pilot_default_database()
     if example_path and example_path.is_file():
         ex_db = load_config(example_path).get("database") or {}
-        if ex_db.get("driver") == "sqlite":
-            example_db = {
-                "driver": "sqlite",
-                "sqlite_path": ex_db.get("sqlite_path", "data/bs_console.db"),
-            }
+        if ex_db.get("driver") in ("memory", "sqlite", "mysql"):
+            example_db = dict(ex_db)
     return {**cfg, "database": dict(example_db)}, True
 
 
-def test_database(db_cfg: dict) -> Tuple[bool, str]:
+def test_database(db_cfg: dict, config_dir: Optional[Path] = None) -> Tuple[bool, str]:
     from .db import Database, DatabaseError
 
     cfg = dict(db_cfg)
-    if cfg.get("driver", "sqlite") == "mysql":
+    if config_dir is not None:
+        cfg = resolve_database_config(cfg, config_dir)
+    elif _database_driver(cfg) == "memory":
+        cfg = {"driver": "sqlite", "sqlite_path": ":memory:"}
+    if _database_driver(db_cfg) == "mysql":
         pwd = cfg.get("password") or ""
         from .db import assert_mysql_password_latin1
 
@@ -100,7 +137,7 @@ def needs_setup(cfg: dict) -> bool:
     if is_placeholder(srv.get("password")):
         return True
     db = cfg.get("database") or {}
-    driver = db.get("driver", "sqlite")
+    driver = _database_driver(db)
     if driver == "mysql" and is_placeholder(db.get("password")):
         return True
     if driver == "mysql":
@@ -110,17 +147,69 @@ def needs_setup(cfg: dict) -> bool:
     return False
 
 
+def channel_block_from_config(cfg: dict) -> Optional[dict]:
+    block = cfg.get("channel")
+    if not isinstance(block, dict):
+        return None
+    out: Dict[str, Any] = {"id": DEFAULT_CHANNEL_ID}
+    for key in CHANNEL_CONFIG_KEYS:
+        if key in block:
+            out[key] = block[key]
+    return out if len(out) > 1 else None
+
+
+def channel_dict_to_config_block(ch: dict) -> dict:
+    block: Dict[str, Any] = {}
+    for key in CHANNEL_CONFIG_KEYS:
+        if key not in ch:
+            continue
+        val = ch[key]
+        if key == "enabled":
+            block[key] = bool(val)
+        elif key == "autosend_sec" and val is not None:
+            block[key] = int(val)
+        else:
+            block[key] = val
+    return block
+
+
+def apply_channel_to_config(cfg: dict, ch: dict) -> dict:
+    block = channel_dict_to_config_block(ch)
+    if not block:
+        return cfg
+    return {**cfg, "channel": block}
+
+
+def persist_config(cfg: dict, path: Path) -> None:
+    """Сохранить console.json без служебных полей runtime БД."""
+    db = dict(cfg.get("database") or {})
+    db.pop("_config_driver", None)
+    if db.get("driver") == "sqlite" and db.get("sqlite_path") == ":memory:":
+        db = {"driver": "memory"}
+    out = {**cfg, "database": db}
+    save_config(path, out)
+
+
 def public_settings(cfg: dict) -> dict:
     """Копия настроек для API (пароли без маскирования — локальный UI)."""
-    return {
+    db = dict(cfg.get("database") or {})
+    db.pop("_config_driver", None)
+    driver = _database_driver(db)
+    if driver == "sqlite" and db.get("sqlite_path") == ":memory:":
+        db = {"driver": "memory"}
+    out = {
         "title": cfg.get("title", "BS Console"),
         "log_level": cfg.get("log_level", "INFO"),
         "line_test_timeout_sec": cfg.get("line_test_timeout_sec", 45),
         "autosend_min_sec": cfg.get("autosend_min_sec", 1),
         "server": dict(cfg.get("server") or {}),
-        "database": dict(cfg.get("database") or {}),
+        "database": db if db else {"driver": "memory"},
         "web": dict(cfg.get("web") or {"host": "127.0.0.1", "port": 8090}),
     }
+    ch = cfg.get("channel")
+    if isinstance(ch, dict):
+        out["channel"] = dict(ch)
+    return out
 
 
 def merge_settings(current: dict, patch: dict) -> dict:
