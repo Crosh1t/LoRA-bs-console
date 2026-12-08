@@ -4,4 +4,12 @@ BS Console — один запуск на Windows
 2. В браузере откройте «Настройки»: URL Vega Server, логин, пароль, FPort.
 3. База по умолчанию — SQLite (файл data/bs_console.db), MySQL можно включить в тех же настройках.
 
+Windows Server (после копии с ноутбука)
+
+- Установите Python 3.9+ (галочка Add to PATH).
+- Удалите папку bs-console\.venv (если скопировали вместе с проектом).
+- Запустите Start.bat — окружение создастся на сервере.
+- Если Python не в PATH: set BS_PYTHON=C:\Path\to\python.exe и снова Start.bat.
+- Альтернатива: одна строка пути в bs-console\configs\python.cmd (только для создания .venv).
+
 Подробнее: README.md и user-manual-bs-console.md
