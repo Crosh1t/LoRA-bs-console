@@ -52,10 +52,10 @@
 
   <main id="panel-console" class="panel-active">
     <section style="grid-column:1/-1">
-      <h2>Пары каналов (НСУ ↔ концентратор, двунаправленно)</h2>
+      <h2>Пара SH-2 (НСУ ↔ концентратор, двунаправленно)</h2>
       <table id="channels">
         <thead><tr>
-          <th>№</th><th>Имя</th><th>ПСЧ</th><th>DevEUI НСУ</th><th>DevEUI конц.</th><th>Вкл.</th><th>Авто, с</th><th>Авто →</th><th>Тест линии</th><th></th>
+          <th>Имя</th><th>ПСЧ</th><th>DevEUI НСУ</th><th>DevEUI конц.</th><th>Вкл.</th><th>Авто, с</th><th>Авто →</th><th>Тест линии</th><th></th>
         </tr></thead>
         <tbody></tbody>
       </table>
@@ -104,7 +104,8 @@
         <h2 style="grid-column:1/-1;margin-top:8px">База данных</h2>
         <label>Режим
           <select name="db_driver" id="db_driver">
-            <option value="sqlite">SQLite (по умолчанию, файл на диске)</option>
+            <option value="memory">In-memory (пилот, без файла — журнал только в сессии)</option>
+            <option value="sqlite">SQLite (файл на диске, история сообщений)</option>
             <option value="mysql">MySQL / MariaDB</option>
           </select>
         </label>
@@ -137,7 +138,7 @@
   <div id="wizard">
     <div class="card">
       <h2>Первый запуск</h2>
-      <p style="color:var(--muted)">Укажите адрес и учётную запись <strong>IOT Vega Server</strong>. База по умолчанию — SQLite, MySQL не обязателен.</p>
+      <p style="color:var(--muted)">Укажите адрес и учётную запись <strong>IOT Vega Server</strong>. По умолчанию БД in-memory (реле не требует MySQL).</p>
       <button type="button" id="wizard-go">Открыть настройки</button>
       <button type="button" class="secondary" id="wizard-later">Позже</button>
     </div>
@@ -163,9 +164,11 @@
     $('#tab-settings').onclick = () => { showPanel('settings'); fillSettingsForm(state.settings || settingsDraft); };
 
     function toggleDbFields() {
-      const mysql = $('#db_driver').value === 'mysql';
+      const drv = $('#db_driver').value;
+      const mysql = drv === 'mysql';
+      const sqliteFile = drv === 'sqlite';
       document.querySelectorAll('.mysql-field').forEach(el => el.style.display = mysql ? '' : 'none');
-      $('#lbl_sqlite').style.display = mysql ? 'none' : '';
+      $('#lbl_sqlite').style.display = sqliteFile ? '' : 'none';
     }
     $('#db_driver').onchange = toggleDbFields;
 
@@ -181,7 +184,7 @@
       f.server_password.value = srv.password || '';
       f.server_fport.value = srv.fport != null ? srv.fport : 2;
       const db = s.database || {};
-      f.db_driver.value = db.driver || 'sqlite';
+      f.db_driver.value = db.driver || 'memory';
       f.sqlite_path.value = db.sqlite_path || 'data/bs_console.db';
       f.mysql_host.value = db.host || '127.0.0.1';
       f.mysql_port.value = db.port || 3306;
@@ -209,10 +212,12 @@
 
       const tb = $('#channels tbody');
       tb.innerHTML = '';
-      (s.channels || []).forEach(ch => {
+      const channels = (s.channels || []).filter(ch => ch.id === 1);
+      if (!channels.length && (s.channels || []).length) channels.push(s.channels[0]);
+      channels.forEach(ch => {
         const tr = document.createElement('tr');
         const at = ch.autosend_target || 'conc';
-        tr.innerHTML = `<td>${ch.id}</td><td><input data-k="name" data-id="${ch.id}" value="${ch.name||''}"/></td>
+        tr.innerHTML = `<td><input data-k="name" data-id="${ch.id}" value="${ch.name||''}"/></td>
           <td><input data-k="psch_code" data-id="${ch.id}" value="${ch.psch_code||''}" style="width:4em"/></td>
           <td><input data-k="nsu_dev_eui" data-id="${ch.id}" value="${ch.nsu_dev_eui||''}"/></td>
           <td><input data-k="conc_dev_eui" data-id="${ch.id}" value="${ch.conc_dev_eui||''}"/></td>
@@ -237,11 +242,11 @@
 
       $('#msgs').innerHTML = (s.messages||[]).slice(0,40).map(m => {
         const d = m.direction_label || DIR[m.direction] || m.direction;
-        return `${m.created_at||''} [${m.channel_id}] ${d} ${m.payload_len}Б ${m.is_test?'(тест)':''}`;
+        return `${m.created_at||''} ${d} ${m.payload_len}Б ${m.is_test?'(тест)':''}`;
       }).join('<br>') || '—';
 
       $('#tests').innerHTML = (s.line_tests||[]).map(t =>
-        `#${t.id} к${t.channel_id} ${t.ok?'OK':'FAIL'} ${t.started_at}`
+        `#${t.id} ${t.ok?'OK':'FAIL'} ${t.started_at}`
       ).join('<br>') || '—';
 
       $('#log').innerHTML = (s.logs||[]).slice().reverse().map(l =>
@@ -280,9 +285,11 @@
           user: f.mysql_user.value,
           password: f.mysql_password.value,
           database: f.mysql_database.value
-        } : {
+        } : f.db_driver.value === 'sqlite' ? {
           driver: 'sqlite',
           sqlite_path: f.sqlite_path.value.trim() || 'data/bs_console.db'
+        } : {
+          driver: 'memory'
         }
       };
       const r = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

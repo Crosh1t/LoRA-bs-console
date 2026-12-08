@@ -11,12 +11,14 @@ from typing import Awaitable, Callable, Dict, Optional, Set
 from aiohttp import WSMsgType, web
 
 from .app import BsConsoleApp
+from .db import DEFAULT_CHANNEL_ID
 from .config_store import (
+    apply_channel_to_config,
     merge_settings,
     needs_setup,
+    persist_config,
     public_settings,
-    resolve_sqlite_path,
-    save_config,
+    resolve_database_config,
     test_database,
 )
 
@@ -71,9 +73,8 @@ def build_app(ctx: WebContext) -> web.Application:
         body = await request.json()
         prev = ctx.get_cfg()
         merged = merge_settings(prev, body)
-        db_cfg = resolve_sqlite_path(merged.get("database") or {}, ctx.config_dir)
-        merged["database"] = db_cfg
-        db_ok, db_msg = test_database(db_cfg)
+        user_db = dict(merged.get("database") or {})
+        db_ok, db_msg = test_database(user_db, ctx.config_dir)
         if not db_ok:
             return web.json_response(
                 {
@@ -85,7 +86,8 @@ def build_app(ctx: WebContext) -> web.Application:
                 status=400,
                 dumps=lambda o: json.dumps(o, ensure_ascii=False, default=str),
             )
-        save_config(ctx.config_path, merged)
+        merged["database"] = user_db
+        persist_config(merged, ctx.config_path)
         ctx.set_cfg(merged)
         ctx.core.title = merged.get("title", ctx.core.title)
         server_changed = (prev.get("server") or {}) != (merged.get("server") or {})
@@ -115,12 +117,22 @@ def build_app(ctx: WebContext) -> web.Application:
         if request.method == "GET":
             return web.json_response([c.to_dict() for c in ctx.core.db.list_channels()])
         body = await request.json()
+        if int(body.get("id", DEFAULT_CHANNEL_ID)) != DEFAULT_CHANNEL_ID:
+            return web.json_response(
+                {"error": f"допустим только канал {DEFAULT_CHANNEL_ID}"},
+                status=400,
+            )
         ch = ctx.core.update_channel(body)
+        cfg = apply_channel_to_config(ctx.get_cfg(), ch.to_dict())
+        persist_config(cfg, ctx.config_path)
+        ctx.set_cfg(cfg)
         broadcast({"event": "snapshot", **ctx.snapshot_payload()})
         return web.json_response(ch.to_dict())
 
     async def api_line_test(request: web.Request) -> web.Response:
         cid = int(request.match_info["id"])
+        if cid != DEFAULT_CHANNEL_ID:
+            return web.json_response({"error": "канал не найден"}, status=404)
         mode = None
         if request.method == "POST" and request.can_read_body:
             try:
@@ -146,7 +158,10 @@ def build_app(ctx: WebContext) -> web.Application:
             return web.json_response({"error": "канал не найден"}, status=404)
         data = ch.to_dict()
         data["autosend_sec"] = int(sec) if sec else None
-        ctx.core.update_channel(data)
+        ch = ctx.core.update_channel(data)
+        cfg = apply_channel_to_config(ctx.get_cfg(), ch.to_dict())
+        persist_config(cfg, ctx.config_path)
+        ctx.set_cfg(cfg)
         return web.json_response({"ok": True, "autosend_sec": data["autosend_sec"]})
 
     async def ws_handler(request: web.Request) -> web.WebSocketResponse:

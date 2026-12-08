@@ -5,14 +5,22 @@
   "autosend_min_sec": 1,
   "server": {
     "type": "vega",
-    "url": "ws://192.168.1.10:8002/",
+    "url": "ws://127.0.0.1:8002/",
     "login": "bsconsole",
     "password": "CHANGE_ME",
     "fport": 2
   },
   "database": {
-    "driver": "sqlite",
-    "sqlite_path": "data/bs_console.db"
+    "driver": "memory"
+  },
+  "channel": {
+    "name": "Пара SH-2",
+    "psch_code": "01",
+    "nsu_dev_eui": "0000000000000001",
+    "conc_dev_eui": "0000000000000011",
+    "enabled": false,
+    "autosend_sec": null,
+    "autosend_target": "conc"
   },
   "web": {
     "host": "127.0.0.1",

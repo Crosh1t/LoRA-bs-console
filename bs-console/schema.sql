@@ -9,7 +9,7 @@ USE bs_console;
 
 -- Пара каналов: SH-2 у НСУ (приём) и SH-2 у концентратора (пересылка)
 CREATE TABLE IF NOT EXISTS channel_pairs (
-  id              TINYINT UNSIGNED NOT NULL PRIMARY KEY COMMENT '1..4',
+  id              TINYINT UNSIGNED NOT NULL PRIMARY KEY COMMENT '1 — единственная пара (пилот)',
   name            VARCHAR(64) NOT NULL DEFAULT '',
   psch_code       VARCHAR(16) NULL COMMENT 'код ПСЧ/НСУ на станции (САИ ПС), ⚠ если известен',
   station_code    VARCHAR(10) NULL COMMENT 'код станции ЕСР, ⚠',
@@ -79,8 +79,5 @@ CREATE TABLE IF NOT EXISTS app_settings (
 
 INSERT INTO channel_pairs (id, name, psch_code, nsu_dev_eui, conc_dev_eui, enabled)
 VALUES
-  (1, 'Пара 1', '01', '0000000000000001', '0000000000000011', 0),
-  (2, 'Пара 2', '02', '0000000000000002', '0000000000000012', 0),
-  (3, 'Пара 3', '03', '0000000000000003', '0000000000000013', 0),
-  (4, 'Пара 4', '04', '0000000000000004', '0000000000000014', 0)
+  (1, 'Пара SH-2', '01', '0000000000000001', '0000000000000011', 0)
 ON DUPLICATE KEY UPDATE name = VALUES(name);
