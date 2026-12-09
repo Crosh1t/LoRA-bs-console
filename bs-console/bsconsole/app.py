@@ -39,6 +39,7 @@ class BsConsoleApp:
         self._service_seq: int = 0
         self._autosend_leg: Dict[int, str] = {}
         self._logs: List[dict] = []
+        self.bench_mode = bool(cfg.get("bench_mode", False))
         self.autosend = AutoSendScheduler(self._autosend_one, min_interval=float(cfg.get("autosend_min_sec", 1)))
         self.transport = make_server_transport(
             cfg["server"],
@@ -166,15 +167,22 @@ class BsConsoleApp:
             return
         if svc.token != run.token:
             return
-        if side == "nsu" and run.mode in (LineTestMode.FORWARD, LineTestMode.BOTH):
-            if run._pending_leg in (None, "forward"):
-                run.set_hop(HopId.UPLINK_LOOP, True, f"ответ {len(data)} Б")
+        bench = run.bench_mode
+        if run.mode in (LineTestMode.FORWARD, LineTestMode.BOTH):
+            if run._pending_leg not in (None, "forward"):
+                pass
+            elif side == "nsu" or (bench and side == "conc"):
+                who = "конц." if side == "conc" else "НСУ"
+                run.set_hop(HopId.UPLINK_LOOP, True, f"эхо {len(data)} Б со стороны {who}")
                 self._finish_line_test_leg(run, ch)
-        elif side == "conc" and run.mode in (LineTestMode.REVERSE, LineTestMode.BOTH):
+                return
+        if run.mode in (LineTestMode.REVERSE, LineTestMode.BOTH):
             if run.mode == LineTestMode.BOTH and run._pending_leg == "forward":
                 return
-            run.set_hop(HopId.UPLINK_LOOP_REV, True, f"ответ {len(data)} Б")
-            self._finish_line_test_leg(run, ch)
+            if side == "conc" or (bench and side == "nsu"):
+                who = "НСУ" if side == "nsu" else "конц."
+                run.set_hop(HopId.UPLINK_LOOP_REV, True, f"эхо {len(data)} Б со стороны {who}")
+                self._finish_line_test_leg(run, ch)
 
     def _finish_line_test_leg(self, run: LineTestRun, ch: ChannelPair) -> None:
         if run.mode == LineTestMode.BOTH and run._pending_leg == "forward":
@@ -267,6 +275,7 @@ class BsConsoleApp:
             m["direction_label"] = DIR_LABELS.get(m.get("direction", ""), m.get("direction"))
         out = {
             "title": self.title,
+            "bench_mode": self.bench_mode,
             "server_ok": self.server_ok,
             "server_status": self.server_status,
             "gateway_online": self.gateway_online,
@@ -292,7 +301,7 @@ class BsConsoleApp:
         ch = self.db.get_channel(channel_id)
         if not ch or not ch.enabled:
             raise ValueError("канал не найден или выключен")
-        run = new_run(channel_id, test_mode)
+        run = new_run(channel_id, test_mode, bench_mode=self.bench_mode)
         if test_mode == LineTestMode.BOTH:
             run._pending_leg = "forward"
         self._test_by_channel[channel_id] = run
@@ -364,11 +373,12 @@ class BsConsoleApp:
             return
         if run.mode in (LineTestMode.FORWARD, LineTestMode.BOTH):
             if run._pending_leg in (None, "forward") and HopId.UPLINK_LOOP not in run.hops:
-                run.set_hop(
-                    HopId.UPLINK_LOOP,
-                    False,
-                    "таймаут: нужен эхо-контур RS-232 на НСУ (прямой круг)",
+                hint = (
+                    "таймаут: на стенде запустите bench_endpoint line_test_helper на ПК концентратора"
+                    if run.bench_mode
+                    else "таймаут: нужен эхо-контур RS-232 на НСУ (прямой круг)"
                 )
+                run.set_hop(HopId.UPLINK_LOOP, False, hint)
                 if run.mode == LineTestMode.FORWARD:
                     run.finished_ms = int(time.time() * 1000)
                     self.db.save_line_test(run.summary())
@@ -381,11 +391,12 @@ class BsConsoleApp:
                     return
         if run.mode in (LineTestMode.REVERSE, LineTestMode.BOTH):
             if HopId.UPLINK_LOOP_REV not in run.hops:
-                run.set_hop(
-                    HopId.UPLINK_LOOP_REV,
-                    False,
-                    "таймаут: нужен эхо-контур RS-232 на концентраторе (обратный круг)",
+                hint = (
+                    "таймаут: на стенде запустите bench_endpoint line_test_helper на ПК НСУ"
+                    if run.bench_mode
+                    else "таймаут: нужен эхо-контур RS-232 на концентраторе (обратный круг)"
                 )
+                run.set_hop(HopId.UPLINK_LOOP_REV, False, hint)
         run.finished_ms = int(time.time() * 1000)
         self.db.save_line_test(run.summary())
         self._pending_tests.pop(token, None)

@@ -13,6 +13,7 @@ from bsconsole.config_store import (
     mysql_needs_sqlite_fallback,
     needs_setup,
     persist_config,
+    public_settings,
     resolve_database_config,
     resolve_sqlite_path,
     save_config,
@@ -53,6 +54,12 @@ class TestConfigStore(unittest.TestCase):
         self.assertEqual(out["server"]["url"], "ws://a/")
         self.assertEqual(out["server"]["password"], "p")
         self.assertEqual(out["title"], "T")
+
+    def test_bench_mode_in_settings(self):
+        s = public_settings({"bench_mode": True, "database": {"driver": "memory"}})
+        self.assertTrue(s["bench_mode"])
+        merged = merge_settings({"bench_mode": False}, {"bench_mode": True})
+        self.assertTrue(merged["bench_mode"])
 
     def test_mysql_password_charset_precheck(self):
         ok, msg = test_database(

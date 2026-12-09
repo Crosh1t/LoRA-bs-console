@@ -90,6 +90,7 @@ def build_app(ctx: WebContext) -> web.Application:
         persist_config(merged, ctx.config_path)
         ctx.set_cfg(merged)
         ctx.core.title = merged.get("title", ctx.core.title)
+        ctx.core.bench_mode = bool(merged.get("bench_mode", False))
         server_changed = (prev.get("server") or {}) != (merged.get("server") or {})
         restart_web = (prev.get("web") or {}) != (merged.get("web") or {})
         restart_db = (prev.get("database") or {}) != (merged.get("database") or {})
