@@ -1,5 +1,6 @@
 {
   "title": "BS Console — САИ ПС / LoRaWAN",
+  "bench_mode": false,
   "log_level": "INFO",
   "line_test_timeout_sec": 45,
   "autosend_min_sec": 1,

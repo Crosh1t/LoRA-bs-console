@@ -199,6 +199,7 @@ def public_settings(cfg: dict) -> dict:
         db = {"driver": "memory"}
     out = {
         "title": cfg.get("title", "BS Console"),
+        "bench_mode": bool(cfg.get("bench_mode", False)),
         "log_level": cfg.get("log_level", "INFO"),
         "line_test_timeout_sec": cfg.get("line_test_timeout_sec", 45),
         "autosend_min_sec": cfg.get("autosend_min_sec", 1),
@@ -214,9 +215,9 @@ def public_settings(cfg: dict) -> dict:
 
 def merge_settings(current: dict, patch: dict) -> dict:
     out = {**current}
-    for key in ("title", "log_level", "line_test_timeout_sec", "autosend_min_sec"):
+    for key in ("title", "bench_mode", "log_level", "line_test_timeout_sec", "autosend_min_sec"):
         if key in patch:
-            out[key] = patch[key]
+            out[key] = patch[key] if key != "bench_mode" else bool(patch[key])
     if "server" in patch and isinstance(patch["server"], dict):
         out["server"] = {**(out.get("server") or {}), **patch["server"]}
     if "database" in patch and isinstance(patch["database"], dict):

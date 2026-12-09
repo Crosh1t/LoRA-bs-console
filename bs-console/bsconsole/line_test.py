@@ -30,20 +30,31 @@ class HopId(str, Enum):
     UPLINK_LOOP_REV = "uplink_conc"
 
 
-HOP_LABELS = {
+_BASE_HOP_LABELS = {
     HopId.VEGA_WS: "WebSocket Vega Server",
     HopId.GATEWAY: "БС-2.2 (шлюз в сети)",
     HopId.NSU_SH2: "SH-2 со стороны НСУ (онлайн)",
     HopId.CONC_SH2: "SH-2 со стороны концентратора (онлайн)",
     HopId.DOWNLINK: "Downlink на SH-2 концентратора (прямой тест)",
     HopId.UPLINK_LOOP: "Uplink с SH-2 НСУ (эхо по RS-232 НСУ)",
-    HopId.DB_STORE: "Запись в MySQL (прямой)",
+    HopId.DB_STORE: "Запись в журнал",
     HopId.FORWARD: "Пересылка на SH-2 концентратора",
     HopId.CONC_IN: "Приём uplink с SH-2 концентратора (обратный)",
     HopId.FORWARD_NSU: "Пересылка на SH-2 НСУ",
     HopId.DOWNLINK_NSU: "Downlink на SH-2 НСУ (обратный тест)",
     HopId.UPLINK_LOOP_REV: "Uplink с SH-2 концентратора (эхо по RS-232 конц.)",
 }
+
+HOP_LABELS = dict(_BASE_HOP_LABELS)
+
+
+def hop_label(hop: HopId, *, bench_mode: bool = False) -> str:
+    if bench_mode:
+        if hop == HopId.UPLINK_LOOP:
+            return "Uplink эхо (стенд: НСУ или конц. с bench_endpoint)"
+        if hop == HopId.UPLINK_LOOP_REV:
+            return "Uplink эхо (стенд: конц. или НСУ с bench_endpoint)"
+    return _BASE_HOP_LABELS[hop]
 
 CHAIN_ORDER_FORWARD = [
     HopId.VEGA_WS,
@@ -78,10 +89,10 @@ class HopResult:
     detail: str = ""
     at_ms: int = 0
 
-    def to_dict(self) -> dict:
+    def to_dict(self, *, bench_mode: bool = False) -> dict:
         return {
             "hop": self.hop.value,
-            "label": HOP_LABELS[self.hop],
+            "label": hop_label(self.hop, bench_mode=bench_mode),
             "ok": self.ok,
             "detail": self.detail,
             "at_ms": self.at_ms,
@@ -97,6 +108,7 @@ class LineTestRun:
     finished_ms: Optional[int] = None
     hops: Dict[HopId, HopResult] = field(default_factory=dict)
     _pending_leg: Optional[str] = None  # forward | reverse при mode=both
+    bench_mode: bool = False
 
     @property
     def ok(self) -> bool:
@@ -126,24 +138,43 @@ class LineTestRun:
 
     def summary(self) -> dict:
         order = self.chain_order()
+        bm = self.bench_mode
         return {
             "channel_id": self.channel_id,
             "token": self.token,
             "mode": self.mode.value,
+            "bench_mode": bm,
             "started_ms": self.started_ms,
             "finished_ms": self.finished_ms,
             "ok": self.ok,
             "hops": [
-                self.hops[h].to_dict()
+                self.hops[h].to_dict(bench_mode=bm)
                 if h in self.hops
-                else {"hop": h.value, "label": HOP_LABELS[h], "ok": False, "detail": "не выполнено", "at_ms": 0}
+                else {
+                    "hop": h.value,
+                    "label": hop_label(h, bench_mode=bm),
+                    "ok": False,
+                    "detail": "не выполнено",
+                    "at_ms": 0,
+                }
                 for h in order
             ],
         }
 
 
-def new_run(channel_id: int, mode: LineTestMode = LineTestMode.FORWARD) -> LineTestRun:
-    return LineTestRun(channel_id, new_test_token(), mode, int(time.time() * 1000))
+def new_run(
+    channel_id: int,
+    mode: LineTestMode = LineTestMode.FORWARD,
+    *,
+    bench_mode: bool = False,
+) -> LineTestRun:
+    return LineTestRun(
+        channel_id,
+        new_test_token(),
+        mode,
+        int(time.time() * 1000),
+        bench_mode=bench_mode,
+    )
 
 
 def parse_line_test_mode(raw: Optional[str]) -> LineTestMode:

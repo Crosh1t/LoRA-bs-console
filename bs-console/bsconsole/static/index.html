@@ -37,6 +37,10 @@
     #wizard { position:fixed; inset:0; background:rgba(0,0,0,.65); display:none; align-items:center; justify-content:center; z-index:99; }
     #wizard.open { display:flex; }
     #wizard .card { background:var(--card); max-width:520px; width:90%; padding:20px; border-radius:12px; }
+    .bench-banner { display:none; grid-column:1/-1; padding:10px 14px; border-radius:8px; background:#2a3548; border:1px solid #4a6fa5; font-size:13px; color:var(--muted); }
+    .bench-banner.on { display:block; }
+    .bench-banner strong { color:var(--acc); }
+    .mysql-advanced { font-size:12px; color:var(--muted); }
   </style>
 </head>
 <body>
@@ -51,8 +55,14 @@
   </header>
 
   <main id="panel-console" class="panel-active">
+    <div id="bench-banner" class="bench-banner" style="grid-column:1/-1">
+      <strong>Режим стенда (2 ПК)</strong> — эндпоинты вместо считывателя и концентратора.
+      На каждом ПК: <code>scripts\bench_endpoint.bat</code> (режимы echo / chat / line_test_helper).
+      Тест линии «прямой»: helper на ПК <strong>концентратора</strong>; «обратный» — на ПК <strong>НСУ</strong>.
+      См. <code>docs/user-manual-bs-console.md</code>, раздел «Стенд: 2 ПК».
+    </div>
     <section style="grid-column:1/-1">
-      <h2>Пара SH-2 (НСУ ↔ концентратор, двунаправленно)</h2>
+      <h2 id="channel-heading">Пара SH-2 (НСУ ↔ концентратор, двунаправленно)</h2>
       <table id="channels">
         <thead><tr>
           <th>Имя</th><th>ПСЧ</th><th>DevEUI НСУ</th><th>DevEUI конц.</th><th>Вкл.</th><th>Авто, с</th><th>Авто →</th><th>Тест линии</th><th></th>
@@ -82,6 +92,11 @@
         <label class="full">Заголовок окна
           <input name="title" type="text" />
         </label>
+        <label class="full" id="lbl_bench_mode">
+          <span>Режим стенда (2 ПК через Pulsar RS-232/RS485)</span>
+          <input name="bench_mode" type="checkbox" />
+          <span style="font-size:12px;color:var(--muted)">Подсказки UI, тест линии с bench_endpoint; журнал по умолчанию in-memory</span>
+        </label>
         <label>Уровень логов
           <select name="log_level"><option>DEBUG</option><option selected>INFO</option><option>WARNING</option><option>ERROR</option></select>
         </label>
@@ -106,9 +121,12 @@
           <select name="db_driver" id="db_driver">
             <option value="memory">In-memory (пилот, без файла — журнал только в сессии)</option>
             <option value="sqlite">SQLite (файл на диске, история сообщений)</option>
-            <option value="mysql">MySQL / MariaDB</option>
+            <option value="mysql" class="mysql-advanced-opt">MySQL / MariaDB (продакшен / долгий журнал)</option>
           </select>
         </label>
+        <p id="bench-db-hint" class="full" style="display:none;margin:0;font-size:13px;color:var(--muted)">
+          На стенде достаточно <strong>In-memory</strong>. MySQL не требуется для реле и теста линии.
+        </p>
         <label id="lbl_sqlite">Файл SQLite
           <input name="sqlite_path" type="text" placeholder="data/bs_console.db" />
         </label>
@@ -163,19 +181,54 @@
     $('#tab-console').onclick = () => showPanel('console');
     $('#tab-settings').onclick = () => { showPanel('settings'); fillSettingsForm(state.settings || settingsDraft); };
 
+    function isBench() {
+      return !!(state.bench_mode || (state.settings && state.settings.bench_mode));
+    }
+
+    function applyBenchUi() {
+      const bench = isBench();
+      $('#bench-banner').classList.toggle('on', bench);
+      $('#channel-heading').textContent = bench
+        ? 'Пара SH-2 — стенд (НСУ-ПК ↔ конц.-ПК)'
+        : 'Пара SH-2 (НСУ ↔ концентратор, двунаправленно)';
+      const hint = $('#bench-db-hint');
+      if (hint) hint.style.display = bench ? '' : 'none';
+      const mysqlOpt = document.querySelector('.mysql-advanced-opt');
+      if (mysqlOpt) mysqlOpt.textContent = bench
+        ? 'MySQL (не для стенда)'
+        : 'MySQL / MariaDB (продакшен / долгий журнал)';
+      document.querySelectorAll('select.test-mode').forEach(el => {
+        if (bench && !el.dataset.benchDefaulted) {
+          el.value = 'forward';
+          el.dataset.benchDefaulted = '1';
+        }
+        if (!bench) delete el.dataset.benchDefaulted;
+      });
+    }
+
     function toggleDbFields() {
       const drv = $('#db_driver').value;
       const mysql = drv === 'mysql';
       const sqliteFile = drv === 'sqlite';
-      document.querySelectorAll('.mysql-field').forEach(el => el.style.display = mysql ? '' : 'none');
+      const bench = isBench();
+      document.querySelectorAll('.mysql-field').forEach(el => {
+        el.style.display = mysql ? '' : 'none';
+        if (bench && !mysql) el.style.opacity = '0.55';
+      });
       $('#lbl_sqlite').style.display = sqliteFile ? '' : 'none';
     }
     $('#db_driver').onchange = toggleDbFields;
+    document.querySelector('#settings-form [name=bench_mode]')?.addEventListener('change', (e) => {
+      state.bench_mode = e.target.checked;
+      applyBenchUi();
+      toggleDbFields();
+    });
 
     function fillSettingsForm(s) {
       if (!s) return;
       const f = $('#settings-form');
       f.title.value = s.title || '';
+      f.bench_mode.checked = !!s.bench_mode;
       f.log_level.value = (s.log_level || 'INFO').toUpperCase();
       f.web_port.value = (s.web || {}).port || 8090;
       const srv = s.server || {};
@@ -192,6 +245,7 @@
       f.mysql_password.value = db.password || '';
       f.mysql_database.value = db.database || 'bs_console';
       toggleDbFields();
+      applyBenchUi();
     }
 
     function render(s) {
@@ -252,6 +306,8 @@
       $('#log').innerHTML = (s.logs||[]).slice().reverse().map(l =>
         new Date(l.ts*1000).toLocaleTimeString() + ' ' + l.text
       ).join('<br>') || '—';
+
+      applyBenchUi();
     }
 
     $('#wizard-go').onclick = () => {
@@ -269,6 +325,7 @@
       const f = e.target;
       const body = {
         title: f.title.value,
+        bench_mode: f.bench_mode.checked,
         log_level: f.log_level.value,
         web: { host: '127.0.0.1', port: parseInt(f.web_port.value, 10) || 8090 },
         server: {
@@ -325,8 +382,11 @@
         body: JSON.stringify({mode})
       });
       const j = await r.json();
+      const benchHint = (j.bench_mode || isBench())
+        ? '\nСтенд: на ПК с line_test_helper должен быть запущен bench_endpoint.\n'
+        : '\nПолный круг требует эхо на RS-232 на нужной стороне.\n';
       alert('Тест линии (' + (j.mode||mode) + '): ' + (j.ok ? 'успех (частичный/полный)' : 'есть ошибки') +
-        '\nПолный круг требует эхо на RS-232 на нужной стороне.\n' +
+        benchHint +
         (j.hops||[]).map(h => (h.ok?'✓':'✗')+' '+h.label).join('\n'));
     }
 
